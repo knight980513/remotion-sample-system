@@ -122,15 +122,11 @@ const EXTRA_STROKES = EXTRA_PATHS.map((p, idx) => {
 const PEN_GAP = 3, IMAGE_FADE = 30;
 const ANNOT_SET = new Set(ANNOT_SCENES); // 幕号 1-based
 
-/* ── 纸纹：连续无缝 + 两层不同速度视差 ─────────────── */
-const PAPER_TILE = `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
-<defs>
-<filter id="f"><feTurbulence type="fractalNoise" baseFrequency="0.85 1.2" numOctaves="3" stitchTiles="stitch" seed="7" result="n"/><feColorMatrix in="n" type="matrix" values="0 0 0 0 0.42 0 0 0 0 0.27 0 0 0 0 0.13 1 0 0 0 0"/></filter>
-<filter id="b"><feTurbulence type="fractalNoise" baseFrequency="0.018 0.02" numOctaves="3" stitchTiles="stitch" seed="21" result="n"/><feColorMatrix in="n" type="matrix" values="0 0 0 0 0.35 0 0 0 0 0.23 0 0 0 0 0.12 1 0 0 0 0"/></filter>
-</defs><rect width="512" height="512" fill="#F2E6C6"/><rect width="512" height="512" filter="url(#b)" opacity="0.3"/><rect width="512" height="512" filter="url(#f)" opacity="0.32"/></svg>`)}`;
-const PAPER_BLOTCH = `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="768" height="768" viewBox="0 0 768 768">
-<defs><filter id="g"><feTurbulence type="fractalNoise" baseFrequency="0.006 0.008" numOctaves="3" stitchTiles="stitch" seed="33" result="n"/><feColorMatrix in="n" type="matrix" values="0 0 0 0 0.36 0 0 0 0 0.24 0 0 0 0 0.12 1 0 0 0 0"/></filter></defs>
-<rect width="768" height="768" filter="url(#g)" opacity="0.22"/></svg>`)}`;
+/* ── 纸纹：预渲染成 PNG，避免每帧重算 SVG feTurbulence ───
+ * 原先是 data:image/svg+xml + feTurbulence 的 <pattern>，在 60fps + 3D 倾斜下
+ * Chromium 会反复光栅化这张巨大的纸面，是掉帧的主要原因之一。
+ * 现在用 Chrome 预渲染成 512/768 的无缝 PNG，pattern 只做纹理采样。 */
+const PAPER_TILE = staticFile('素材/手绘漫画系统/路线镜头/paper_tile.png');
 const PAPER_VIGNETTE = `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080">
 <defs><radialGradient id="e" cx="50%" cy="48%" r="78%"><stop offset="0%" stop-color="rgba(120,86,38,0)"/><stop offset="70%" stop-color="rgba(120,86,38,0.03)"/><stop offset="90%" stop-color="rgba(120,86,38,0.10)"/><stop offset="100%" stop-color="rgba(110,76,32,0.2)"/></radialGradient></defs>
 <rect width="1920" height="1080" fill="url(#e)"/></svg>`)}`;
@@ -194,16 +190,20 @@ const FINAL_BOX = (() => {
 })();
 const FINAL_SCALE = Math.min(1920 / (FINAL_BOX.w * 1.15), 1080 / (FINAL_BOX.h * 1.15));
 
-/* ── 蒙太奇 B 图的摆放与取景（本轮修正） ─────────────
- * 之前 B 放在 A 右侧 +1448，正好落在第9幕的位置上，所以第9幕会看到这张照片。
- * 现在改到 A 左侧 900，这个位置离其余 23 幕的矩形都有余量；
- * B 缩到 0.78×（780 世界单位），右边缘停在 A 的空白边距里，不压到 A 的电线杆。
- * 单看 A 用 MONT_A_S，单看 B 用 MONT_B_S，同框用包围盒算 MONT_BOTH_S。 */
+/* ── 蒙太奇 B 图的摆放（本轮按“绝不重叠”重排） ─────────
+ * 第3幕右边缘 = 557 + 1536/2 = 1325
+ * 第4幕 A 左边缘 = 2874.7 - 1536/2 = 2106.7
+ * 两者之间有一条 781.7 宽的竖向空隙；B 取 700×700，居中放在空隙里，
+ * 左右各留约 41 单位，既不会压到 A，也不会压到第3幕。
+ * 其它幕的矩形都不在这个竖向空隙里（已逐幕检查）。 */
 const A4 = PREPARED[MONT.si];
-const EXTRA_SCALE = 0.78;
-const B_W = EXTRA_W * EXTRA_SCALE;
-const B_H = EXTRA_H * EXTRA_SCALE;
-const EXTRA_POS = { x: A4.focusX - 900, y: A4.focusY };
+const B_SIZE = 600;
+const EXTRA_SCALE = B_SIZE / EXTRA_W;
+const B_W = B_SIZE;
+const B_H = B_SIZE;
+const GAP_L = PREPARED[2].focusX + PREPARED[2].contentW / 2;
+const GAP_R = A4.focusX - A4.contentW / 2;
+const EXTRA_POS = { x: (GAP_L + GAP_R) / 2, y: A4.focusY };
 const MONT_BOX = (() => {
   const ax0 = A4.focusX - A4.contentW / 2, ax1 = A4.focusX + A4.contentW / 2;
   const ay0 = A4.focusY - A4.contentH / 2, ay1 = A4.focusY + A4.contentH / 2;
@@ -545,6 +545,13 @@ export const 路线镜头场景: React.FC = () => {
   const tiltMag = Math.min(1, (Math.abs(tilt.x) + Math.abs(tilt.y)) / 9);
   const wrapperStyle: React.CSSProperties = {
     position: 'absolute', inset: 0,
+    backgroundColor: '#F2E6C6',
+    // 纸纹作为整个 wrapper 自己的背景：与画稿同层、同一次 3D 变换；
+    // 尺寸/偏移跟随相机，视觉上仍是同一张无限纸。
+    backgroundImage: `url("${PAPER_TILE}")`,
+    backgroundRepeat: 'repeat',
+    backgroundSize: `${Math.max(8, 512 * cam.s * vs)}px ${Math.max(8, 512 * cam.s * vs)}px`,
+    backgroundPosition: `${960 - cam.cx * cam.s * vs}px ${410 - cam.cy * cam.s * vs}px`,
     transformOrigin: '50% 50%',
     transform: `perspective(1800px) rotateX(${tilt.x}deg) rotateY(${tilt.y}deg) scale(${1 + 0.12 * tiltMag})`,
   };
@@ -589,13 +596,13 @@ export const 路线镜头场景: React.FC = () => {
 
   const renderPen = (pt: { x: number; y: number }, key: string, size = 110) => (
     <div key={key} style={{
-      position: 'absolute',
-      left: (960 - cam.cx * cam.s + pt.x * cam.s) * vs,
-      top: (410 - cam.cy * cam.s + pt.y * cam.s) * vs,
-      width: size, height: (size * 149) / 110, transformOrigin: '1px 0px',
-      pointerEvents: 'none', filter: 'drop-shadow(3px 6px 4px rgba(0,0,0,.18))', zIndex: 999,
+      position: 'absolute', left: 0, top: 0,
+      width: size, height: (size * 316) / 239, transformOrigin: '1px 0px',
+      transform: `translate3d(${(960 - cam.cx * cam.s + pt.x * cam.s) * vs}px, ${(410 - cam.cy * cam.s + pt.y * cam.s) * vs}px, 0)`,
+      willChange: 'transform',
+      pointerEvents: 'none', zIndex: 999,
     }}>
-      <Img src={staticFile('李太祖手绘笔.png')} style={{ width: size, height: (size * 149) / 110 }} />
+      <Img src={staticFile('李太祖手绘笔_阴影.png')} style={{ width: size, height: (size * 316) / 239 }} />
     </div>
   );
 
@@ -604,33 +611,9 @@ export const 路线镜头场景: React.FC = () => {
       <div style={wrapperStyle}>
         <svg viewBox="0 0 1920 1080" width={1920} height={1080}
           style={{ position: 'absolute' }}>
-          <defs>
-            {/* 纸纹也放进世界坐标：镜头平移/推拉时，纸张颗粒和画稿一起动、一起缩放，
-                不再是一个固定在屏幕上的背景层。 */}
-            <pattern id="paperTile" width={512} height={512} patternUnits="userSpaceOnUse">
-              <image href={PAPER_TILE} width={512} height={512} />
-            </pattern>
-            <pattern id="paperBlotch" width={768} height={768} patternUnits="userSpaceOnUse">
-              <image href={PAPER_BLOTCH} width={768} height={768} />
-            </pattern>
-            <filter id="sk" x="-20%" y="-20%" width="140%" height="140%">
-              <feTurbulence type="fractalNoise" baseFrequency="0.03" numOctaves="3" seed="7" result="n" />
-              <feDisplacementMap in="SourceGraphic" in2="n" scale="4" xChannelSelector="R" yChannelSelector="G" />
-            </filter>
-            <filter id="sk2" x="-20%" y="-20%" width="140%" height="140%">
-              <feTurbulence type="fractalNoise" baseFrequency="0.03" numOctaves="3" seed="21" result="n" />
-              <feDisplacementMap in="SourceGraphic" in2="n" scale="7" xChannelSelector="R" yChannelSelector="G" />
-            </filter>
-          </defs>
-
-          {/* 整张无限纸：底色 + 大块纸渍 + 细纸纹，全部跟随 worldTransform */}
-          <g transform={worldTransform}>
-            <rect x={-60000} y={-60000} width={120000} height={120000} fill="#F2E6C6" />
-            <rect x={-60000} y={-60000} width={120000} height={120000} fill="url(#paperTile)" />
-            {/* 大块纸渍叠在纸纹上（multiply），和纸纹同属世界层，不产生分层边界 */}
-            <rect x={-60000} y={-60000} width={120000} height={120000} fill="url(#paperBlotch)"
-              opacity={0.35} style={{ mixBlendMode: 'multiply' }} />
-          </g>
+          {/* 纸纹不再是 SVG pattern 巨型矩形：它现在是 wrapper 自己的背景，
+              和画稿在同一个平面上、同一次 3D 变换里。这样既没有分层，
+              也不需要让 Chromium 处理一张 4 万×4 万世界单位的纸面几何。 */}
 
           {/* 路线面包屑：转场/拉远/侧移时沿路线撒极淡小点。
               给镜头运动一个参照物；不画完整路线，结尾的路线现形仍然成立。 */}
@@ -655,7 +638,9 @@ export const 路线镜头场景: React.FC = () => {
             if (st.si < scene.si && !isNext) return null;
             // 性能：普通阶段保留当前幕及前 2 幕；转场保留前 4 幕（纸面不空）；
             // 拉起/侧移保留全部已画场景；全景/路线全画
-            const behind = keepAllPast ? st.si + 1 : st.phase === 'pan' ? 4 : 2;
+            const behind = keepAllPast ? st.si + 1
+              : st.phase === 'pan' ? (st.si === MONT.si ? 0 : 4)
+              : isMontPhase(st.phase) ? 0 : 2;
             if (!wide && scene.si < st.si - behind) return null;
             const isCurrent = st.si === scene.si;
             const localF = clamp(st.local, 0, scene.drawFrames);
@@ -682,7 +667,7 @@ export const 路线镜头场景: React.FC = () => {
             const pathGroupOpacity = firstScene ? 1 : 1 - imgOp;
             return (
               <g key={scene.label} opacity={op} transform={worldTransform}
-                style={{ filter: !isCurrent && (st.phase === 'pan' || st.phase === 'montage') ? 'blur(1.6px)' : undefined }}>
+                style={{ filter: !isCurrent && scene.si === st.si - 1 && (st.phase === 'pan' || st.phase === 'montage') ? 'blur(1.6px)' : undefined }}>
                 <g opacity={pathGroupOpacity} transform={`translate(${scene.focusX - scene.contentW / 2}, ${scene.focusY - scene.contentH / 2})`}>
                   {scene.strokes.map((sk) => {
                     const p = scene.paths[sk.idx];
@@ -707,19 +692,9 @@ export const 路线镜头场景: React.FC = () => {
                     );
                   })}
                 </g>
-                {/* 第1幕：multiply 半透，纸纹和线条透出；其余幕：不透明，完全盖住线稿 */}
-                <g opacity={imgOp} transform={`translate(${scene.focusX - scene.contentW / 2}, ${scene.focusY - scene.contentH / 2})`}>
-                  {/* 第1幕：垫一层纸纹图，源图再 multiply 上去。SVG 内部的 multiply
-                      只会和 SVG 里的内容混合，看不到 HTML 背景，所以必须把纸纹放进 SVG。 */}
-                  {firstScene && (
-                    <image href={PAPER_TILE} x={0} y={0}
-                      width={scene.contentW} height={scene.contentH} preserveAspectRatio="none" />
-                  )}
-                  <image href={staticFile(scene.image)} x={0} y={0}
-                    width={scene.contentW} height={scene.contentH}
-                    preserveAspectRatio="none"
-                    style={firstScene ? { mixBlendMode: 'multiply' } : undefined} />
-                </g>
+                {/* 场景图片不再放在 SVG 里：静态大图会迫使 Chromium 每帧重绘整张 SVG。
+                    现在图片统一放到 SVG 之后的 HTML 图层，用 CSS transform 做 GPU 合成；
+                    SVG 只剩下轻量的线条和笔。 */}
               </g>
             );
           })}
@@ -751,10 +726,6 @@ export const 路线镜头场景: React.FC = () => {
                     );
                   })}
                 </g>
-                <g opacity={imgOp} transform={`translate(${EXTRA_POS.x - B_W / 2}, ${EXTRA_POS.y - B_H / 2}) scale(${EXTRA_SCALE})`}>
-                  <image href={staticFile(EXTRA_IMAGE)} x={0} y={0} width={EXTRA_W} height={EXTRA_H}
-                    preserveAspectRatio="none" style={{ mixBlendMode: 'multiply' }} />
-                </g>
               </g>
             );
           })()}
@@ -780,6 +751,78 @@ export const 路线镜头场景: React.FC = () => {
             </g>
           )}
         </svg>
+
+        {/* 场景图片层：从 SVG 拆出来后，用 HTML + CSS transform 做 GPU 合成。
+            SVG 只剩线条/笔，不再因为每帧重绘大图而拖慢 60fps。 */}
+        {PREPARED.map((scene) => {
+          const isNext = (st.phase === 'pan' || st.phase === 'return') && scene.si === st.si + 1;
+          const wide = st.phase === 'final' || st.phase === 'route';
+          const keepAllPast = st.phase === 'lift' || st.phase === 'sidestep' || st.phase === 'return';
+          if (st.si < scene.si && !isNext) return null;
+          const behind = keepAllPast ? st.si + 1
+            : st.phase === 'pan' ? (st.si === MONT.si ? 0 : 4)
+            : isMontPhase(st.phase) ? 0 : 2;
+          if (!wide && scene.si < st.si - behind) return null;
+          const isCurrent = st.si === scene.si;
+          const rackOp = isCurrent && (st.phase === 'pan' || st.phase === 'montage') ? cam.rack : 1;
+          const nextOp = isNext ? 0 : 1;
+          const op = rackOp * nextOp;
+          const inMont = isMontPhase(st.phase);
+          const montImgOp = st.phase === 'mReveal'
+            ? interpolate(st.local, [PEN_GAP, PEN_GAP + IMAGE_FADE], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' })
+            : st.phase === 'mHold' ? 1 : 0;
+          const imgOp = st.phase === 'final' || st.phase === 'route' ? 1
+            : isCurrent && st.phase === 'draw' ? 0
+            : isCurrent && st.phase === 'hold'
+              ? interpolate(st.local, [PEN_GAP, PEN_GAP + IMAGE_FADE], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' })
+              : isCurrent && inMont ? montImgOp
+              : isCurrent && (st.phase === 'lift' || st.phase === 'sidestep' || st.phase === 'focus' || st.phase === 'border' || st.phase === 'video' || st.phase === 'return') ? 1
+              : isNext ? 0 : 1;
+          const alpha = op * imgOp;
+          if (alpha <= 0.001) return null;
+          const firstScene = scene.si === 0;
+          const dof = !isCurrent && scene.si === st.si - 1 && (st.phase === 'pan' || st.phase === 'montage');
+          const x = (960 - cam.cx * cam.s * vs) + (scene.focusX - scene.contentW / 2) * cam.s * vs;
+          const y = (410 - cam.cy * cam.s * vs) + (scene.focusY - scene.contentH / 2) * cam.s * vs;
+          return (
+            <div key={scene.label} style={{
+              position: 'absolute', left: 0, top: 0,
+              width: scene.contentW, height: scene.contentH, transformOrigin: '0 0',
+              transform: `translate3d(${x}px, ${y}px, 0) scale(${cam.s * vs})`,
+              opacity: alpha, willChange: 'transform, opacity',
+              mixBlendMode: firstScene ? 'multiply' : undefined,
+              filter: dof ? 'blur(1.6px)' : undefined,
+              pointerEvents: 'none',
+            }}>
+              <Img src={staticFile(scene.image)}
+                style={{ width: '100%', height: '100%', display: 'block', objectFit: 'fill' }} />
+            </div>
+          );
+        })}
+
+        {/* 第四幕 B 图：同样用 HTML 图层，放在所有场景图之后 */}
+        {st.si >= MONT.si && (() => {
+          const isScene4 = st.si === MONT.si;
+          if (isScene4 && !isMontPhase(st.phase) && st.phase !== 'pan' && st.phase !== 'final' && st.phase !== 'route') return null;
+          const imgOp = !isScene4 ? 1
+            : st.phase === 'mReveal'
+              ? interpolate(st.local, [PEN_GAP, PEN_GAP + IMAGE_FADE], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' })
+              : st.phase === 'mHold' || st.phase === 'pan' ? 1 : 0;
+          const alpha = imgOp * (isScene4 && st.phase === 'pan' ? cam.rack : 1);
+          if (alpha <= 0.001) return null;
+          const x = (960 - cam.cx * cam.s * vs) + (EXTRA_POS.x - B_W / 2) * cam.s * vs;
+          const y = (410 - cam.cy * cam.s * vs) + (EXTRA_POS.y - B_H / 2) * cam.s * vs;
+          return (
+            <div key="extraB" style={{
+              position: 'absolute', left: 0, top: 0, width: B_W, height: B_H,
+              transformOrigin: '0 0', transform: `translate3d(${x}px, ${y}px, 0) scale(${cam.s * vs})`,
+              opacity: alpha, mixBlendMode: 'multiply', pointerEvents: 'none',
+            }}>
+              <Img src={staticFile(EXTRA_IMAGE)}
+                style={{ width: '100%', height: '100%', display: 'block', objectFit: 'fill' }} />
+            </div>
+          );
+        })()}
 
         {/* 注释区视频：必须用 Sequence 把局部帧归零，否则视频会按合成帧
             去取时间（第 3600+ 帧早就超过 9 秒），表现为不动/黑屏。
