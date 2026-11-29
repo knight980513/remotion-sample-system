@@ -17,18 +17,18 @@ import { EXTRA_IMAGE, EXTRA_W, EXTRA_H, EXTRA_PATHS } from './附加数据';
  * 全部优化点见桌面「视频高级优化方案.md」；本文件落地其中标注【本次实现】的项。
  * 硬规则：同一张纸；转场期间下一幕的图片和线稿都不提前出现；不做史官批注式旁白。
  *
- * ── 本轮（2026-11-29 第七轮）设计说明，全部在代码内注释 ─────────────
+ * ── 本轮（2026-11-29 第七–八轮）设计说明，全部在代码内注释 ─────────────
  * 1. 第四幕蒙太奇改为【两张图并行绘制】：
  *    - mDrawAB 阶段：A（第04幕）与 B（附加图/lineart 31）同时从空白开始画。
- *    - 镜头用余弦往返（w=0.5-0.5cos(6πq)）在 A、B 之间左右移动三趟，
+ *    - 镜头用余弦往返（w=0.5-0.5cos(2πq)）在 A、B 之间走一次往返（A→B→A，共两次），
  *      首尾速度都为 0，所以不会出现“跳一下”或原地停顿。
  *    - A、B 各自有手绘笔；两张图的显影在 mReveal 同时发生，不再串行。
  *    - 单张取景倍率按内容尺寸重新算（MONT_A_S / MONT_B_S），不再统一乘 0.55；
  *      两图同框用包围盒算 MONT_BOTH_S，保证元素不会缩得过小。
  * 2. 注释区（第10幕日食 2:15 起）：删除所有音效，只保留注释视频原声。
  * 3. 情绪推近/拉远：从“绘制最后 30 帧”就开始，和停留段连续，不在画完后才突然推。
- * 4. 倾斜/3D：借 samples_offline/perspective-marquee 的做法，rotateX+rotateY+perspective
- *    同时给，并加纸卡投影；注释区侧移最大到 26°，转场也保留 5–14°。
+ * 4. 镜头运动：只做平移、推拉、焦点变化，背景纸保持连续平面。
+ *    不旋转、不做整屏 perspective（那会把背景变成一张倾斜卡片，已废弃）。
  * 5. 快闪 burst：按旁白语速（字/秒）挑出最密的 6 幕，把这些幕中段的笔画
  *    压进 8–9 帧内画完，形成明显“唰”一下的快闪，其余保持匀速。
  */
@@ -292,7 +292,7 @@ function getStage(frame: number): Stage {
   return { si: PREPARED.length - 1, phase: 'route', local: END_REVEAL, carry: 0 };
 }
 
-interface Cam { cx: number; cy: number; s: number; tiltX: number; tiltY: number; rack: number }
+interface Cam { cx: number; cy: number; s: number; rack: number }
 
 /* 情绪点推近/拉远（重点优化项）
  * 用户要求：不要等笔全部画完才推，绘制快结束时就开始。
@@ -311,6 +311,8 @@ function emotionScale(si: number, fitScale: number, elapsed: number, total: numb
   return fitScale + (target - fitScale) * e;
 }
 
+/* 镜头只做三件事：平移 cx/cy、推拉 s、调焦点 rack。
+ * 不再旋转或透视整个画面——那是“把背景变成一张卡片”，不是镜头运动。 */
 function cameraOf(st: Stage): Cam {
   const sd = PREPARED[st.si];
   if (st.phase === 'final' || st.phase === 'route') {
@@ -321,40 +323,29 @@ function cameraOf(st: Stage): Cam {
       cx: last.focusX + (FINAL_BOX.cx - last.focusX) * e,
       cy: last.focusY + (FINAL_BOX.cy - last.focusY) * e,
       s: last.fitScale + (FINAL_SCALE - last.fitScale) * e,
-      tiltX: 0, tiltY: 0, rack: 1,
+      rack: 1,
     };
   }
   if (st.phase === 'pan' || st.phase === 'montage') {
     const dur = st.phase === 'montage' ? MONTAGE_FRAMES : sd.panFrames;
     const q = clamp(st.local / dur, 0, 1), e = easeQuart(q);
     const nx = PREPARED[Math.min(st.si + 1, PREPARED.length - 1)];
-    // 蒙太奇结束后的第一次转场：必须从“两图同框”平滑离开，
-    // 不能再套普通路线 pan（否则会从 BOTH 视图瞬移到第4幕焦点，形成跳切）。
+    // 蒙太奇结束后的第一次转场：从“两图同框”镜头平滑退到第5幕，
+    // 不再套普通路线 pan，否则会从 BOTH 视图瞬移到第4幕焦点。
     if (st.phase === 'pan' && st.si === MONT.si) {
       return {
         cx: MONT_BOX.cx + (nx.focusX - MONT_BOX.cx) * e,
         cy: MONT_BOX.cy + (nx.focusY - MONT_BOX.cy) * e,
         s: MONT_BOTH_S * 1.03 + (nx.fitScale - MONT_BOTH_S * 1.03) * e,
-        tiltY: 8 * Math.sin(Math.PI * q),
-        tiltX: 3 * Math.sin(Math.PI * q),
         rack: 1 - RACK_DARK * e,
       };
     }
     const arc = SCENE_T[st.si] + (SCENE_T[nx.si] - SCENE_T[st.si]) * e;
     const pt = ROUTE.getPointAtLength(arc);
-    const snap = st.local >= dur - SNAP_LAST
-      ? clamp((st.local - (dur - SNAP_LAST)) / SNAP_LAST, 0, 1) : 0;
     const base = sd.fitScale + (nx.fitScale - sd.fitScale) * e;
-    // 3D 侧拍：借 perspective-marquee 的做法，rotateX + rotateY 一起给；
-    // 第4/20幕（混乱段落）角度更大，2→3 幕这类普通转场也保留 5°，不再是“看不出来”。
-    const special = st.si + 1 === 4 || st.si + 1 === 20;
-    const ampY = special ? 16 : 7;
-    const ampX = special ? 6 : 3;
     return {
       cx: pt.x * WORLD_SCALE, cy: pt.y * WORLD_SCALE,
       s: base * (1 - ZOOM_ENVELOPE * Math.sin(Math.PI * q)),
-      tiltY: ampY * Math.sin(Math.PI * q) * (1 - snap),
-      tiltX: ampX * Math.sin(Math.PI * q) * (1 - snap),
       rack: 1 - RACK_DARK * e,
     };
   }
@@ -363,23 +354,18 @@ function cameraOf(st: Stage): Cam {
       : st.phase === 'mReveal' ? MONT.reveal : MONT.hold;
     const q = clamp(st.local / dur, 0, 1);
     if (st.phase === 'mDrawAB') {
-      // 镜头在 A、B 之间来回三趟：w = 0.5 - 0.5cos(6πq)，首尾速度都为 0。
-      // 这就是“丝滑左右移动”的关键；之前用正弦只走半趟、结尾还停在 B 上，
-      // 下一步拉远从 B 跳回中心，所以看起来是“跳脱”的。
-      const cycles = 3;
+      // 用户要求：左右只动两次。cycles=1 → A→B→A 各一次，共两次单程。
+      // w = 0.5 - 0.5cos(2πq)，首尾速度都为 0，中间在 B 停一下再回来。
+      const cycles = 1;
       const w = 0.5 - 0.5 * Math.cos(q * Math.PI * 2 * cycles);
-      const arcY = -26 * Math.sin(Math.PI * w); // 横移带一点上抛，避免纯直线平移
-      // 入场 18 帧：从上一幕的 fitScale 平滑推到单图取景，避免转场结束时突然放大
+      // 入场 18 帧：从上一幕的 fitScale 平滑推到单图取景，避免突然放大
       const enter = clamp(st.local / 18, 0, 1);
       const ee = enter * enter * (3 - 2 * enter);
       const target = MONT_A_S + (MONT_B_S - MONT_A_S) * w;
       return {
         cx: A4.focusX + (EXTRA_POS.x - A4.focusX) * w,
-        cy: A4.focusY + (EXTRA_POS.y - A4.focusY) * w + arcY,
+        cy: A4.focusY + (EXTRA_POS.y - A4.focusY) * w,
         s: sd.fitScale + (target - sd.fitScale) * ee,
-        // 倾斜跟着横移速度走（w 的导数 ∝ sin(6πq)），在端点自然归零
-        tiltY: 9 * Math.sin(q * Math.PI * 2 * cycles),
-        tiltX: 3 * Math.sin(Math.PI * q),
         rack: 1,
       };
     }
@@ -390,13 +376,12 @@ function cameraOf(st: Stage): Cam {
         cx: A4.focusX + (MONT_BOX.cx - A4.focusX) * e,
         cy: A4.focusY + (MONT_BOX.cy - A4.focusY) * e,
         s: MONT_A_S + (MONT_BOTH_S - MONT_A_S) * e,
-        tiltY: 5 * Math.sin(Math.PI * q), tiltX: 1.5 * Math.sin(Math.PI * q),
         rack: 1,
       };
     }
     // 显影/停留：同框并极缓推近 3%，让静态也有呼吸
     const grow = st.phase === 'mReveal' ? 1 + 0.03 * q : 1.03;
-    return { cx: MONT_BOX.cx, cy: MONT_BOX.cy, s: MONT_BOTH_S * grow, tiltX: 0, tiltY: 0, rack: 1 };
+    return { cx: MONT_BOX.cx, cy: MONT_BOX.cy, s: MONT_BOTH_S * grow, rack: 1 };
   }
 
   if (st.phase === 'lift' || st.phase === 'sidestep' || st.phase === 'focus' || st.phase === 'border' || st.phase === 'video' || st.phase === 'return') {
@@ -407,50 +392,49 @@ function cameraOf(st: Stage): Cam {
       st.phase === 'video' ? ANNOT.video : ANNOT.ret
     )), 0, 1);
     const e = easeQuart(q);
-    let cx = sd.focusX, cy = sd.focusY, s = sd.fitScale, tiltX = 0, tiltY = 0;
+    let cx = sd.focusX, cy = sd.focusY, s = sd.fitScale;
     const eLine = 1 - Math.pow(1 - q, 3); // 侧移用 easeOut，起步就走，不在原地停顿
+    const FOCUS_S = 1.15; // 注释区聚焦倍率：900 宽的视频约 1035px，清楚可见
+    const LIFT_S = 0.30;  // 拉远/侧移结束时的倍率；0.30×fit 仍能看到整个绘制区，元素不会太小
     if (st.phase === 'lift') {
-      // 大幅抬起：缩到 0.22×，明确露出整片已画区域；同时给 22° 侧拍
-      s = sd.fitScale * (1 - 0.78 * e);
-      tiltY = 22 * Math.sin(Math.PI * q); tiltX = 7 * Math.sin(Math.PI * q);
+      // 镜头拉远：缩到 0.30×，露出整片已画区域（只是推拉，不旋转画面）
+      s = sd.fitScale * (1 - (1 - LIFT_S) * e);
     }
     if (st.phase === 'sidestep') {
+      // 镜头沿纸面向注释区平移；纸面保持不动，画面内容是相机在走
       cx = sd.focusX + (ap[0] - sd.focusX) * eLine;
       cy = sd.focusY + (ap[1] - sd.focusY) * eLine;
-      s = sd.fitScale * 0.22;
-      tiltY = 26 * Math.sin(Math.PI * q); tiltX = 8 * Math.sin(Math.PI * q);
+      s = sd.fitScale * LIFT_S;
     }
-    const FOCUS_S = 1.15; // 注释区聚焦倍率：900 宽的视频约 1035px，清楚可见
     if (st.phase === 'focus') {
       cx = ap[0]; cy = ap[1];
-      s = sd.fitScale * 0.35 + (FOCUS_S - sd.fitScale * 0.35) * e;
-      tiltY = 10 * (1 - e); tiltX = 3 * (1 - e);
+      s = sd.fitScale * LIFT_S + (FOCUS_S - sd.fitScale * LIFT_S) * e;
     }
     if (st.phase === 'border' || st.phase === 'video') {
-      cx = ap[0]; cy = ap[1]; s = FOCUS_S; tiltY = 0; tiltX = 0;
+      cx = ap[0]; cy = ap[1]; s = FOCUS_S;
     }
     if (st.phase === 'return') {
       const nx = PREPARED[Math.min(st.si + 1, PREPARED.length - 1)];
       cx = ap[0] + (nx.focusX - ap[0]) * e;
       cy = ap[1] + (nx.focusY - ap[1]) * e;
       s = FOCUS_S + (nx.fitScale - FOCUS_S) * e;
-      tiltY = 12 * Math.sin(Math.PI * q); tiltX = 4 * Math.sin(Math.PI * q);
+      // 返回时先稍微拉远再推近：避免整段都在 1.15× 下横穿空白纸，
+      // 中途能把日食画面和已画场景一起带进镜头，读起来是相机在走，而不是空镜。
+      s *= 1 - 0.55 * Math.sin(Math.PI * q);
     }
-    return { cx, cy, s, tiltX, tiltY, rack: 1 };
+    return { cx, cy, s, rack: 1 };
   }
   if (st.phase === 'draw') {
     // 绘制最后 30 帧开始推近/拉远（见 emotionScale 注释）
     const elapsed = st.local - (sd.drawFrames - PUSH_LEAD);
     const s = emotionScale(st.si, sd.fitScale, elapsed, PUSH_LEAD + HOLD_FRAMES);
-    return { cx: sd.focusX, cy: sd.focusY, s, tiltX: 0, tiltY: 0, rack: 1 };
+    return { cx: sd.focusX, cy: sd.focusY, s, rack: 1 };
   }
   if (st.phase === 'hold') {
     const s = emotionScale(st.si, sd.fitScale, PUSH_LEAD + st.local, PUSH_LEAD + HOLD_FRAMES);
-    return { cx: sd.focusX, cy: sd.focusY, s, tiltX: 0, tiltY: 0, rack: 1 };
+    return { cx: sd.focusX, cy: sd.focusY, s, rack: 1 };
   }
-  return { cx: sd.focusX, cy: sd.focusY, s: sd.fitScale,
-    tiltY: (st.si + 1 === 4 || st.si + 1 === 20) ? 8 : 0,
-    tiltX: (st.si + 1 === 4 || st.si + 1 === 20) ? 3 : 0, rack: 1 };
+  return { cx: sd.focusX, cy: sd.focusY, s: sd.fitScale, rack: 1 };
 }
 
 /* ── 字幕 ───────────────────────────────────────── */
@@ -509,14 +493,10 @@ export const 路线镜头场景: React.FC = () => {
   }, [st, sd]);
 
   const worldTransform = `translate(${960 - cam.cx * cam.s * vs}, ${410 - cam.cy * cam.s * vs}) scale(${cam.s * vs})`;
-  // 3D 纸卡：rotateX + rotateY + perspective（借 perspective-marquee 的手法）。
-  // 旋转时按角度略微放大，避免四边露出背景；倾斜越大投影越明显，3D 才“看得出来”。
-  const tiltPower = Math.min(1, (Math.abs(cam.tiltY) + Math.abs(cam.tiltX)) / 22);
-  const cardScale = 1 + 0.06 * tiltPower;
+  // 镜头层：只做平移/推拉，绝不再旋转或透视整张画面。
+  // 背景纸是一整张连续平面，相机在上面移动；不能把画面变成一张会倾斜的卡片。
   const wrapperStyle: React.CSSProperties = {
-    position: 'absolute', inset: 0, transformStyle: 'preserve-3d',
-    transformOrigin: '50% 46%',
-    transform: `perspective(1000px) rotateX(${cam.tiltX}deg) rotateY(${cam.tiltY}deg) scale(${cardScale})`,
+    position: 'absolute', inset: 0,
   };
 
   // ── 蒙太奇 A/B 并行绘制（本轮核心修正）
@@ -570,47 +550,18 @@ export const 路线镜头场景: React.FC = () => {
   );
 
   return (
-    <AbsoluteFill style={{ backgroundColor: '#F9F6F0', overflow: 'hidden' }}>
-      {/* 纸纹视差：平移量对瓦片尺寸取模，瓦片无限重复，视觉无缝；
-          这样元素只需比视口大一圈，避免每帧重绘超大图层造成卡顿。 */}
-      <div style={{
-        position: 'absolute', inset: -1200,
-        backgroundImage: `url("${PAPER_BLOTCH}")`, backgroundRepeat: 'repeat', backgroundSize: '768px 768px',
-        transform: `translate(${-(cam.cx * cam.s * 0.85 % 768)}px, ${-(cam.cy * cam.s * 0.85 % 768)}px)`,
-        willChange: 'transform',
-      }} />
-      <div style={{
-        position: 'absolute', inset: -1200,
-        backgroundImage: `url("${PAPER_TILE}")`, backgroundRepeat: 'repeat', backgroundSize: '512px 512px',
-        transform: `translate(${-(cam.cx * cam.s * 0.32 % 512)}px, ${-(cam.cy * cam.s * 0.32 % 512)}px)`,
-        willChange: 'transform',
-      }} />
-      {/* 极淡的参照点阵：给镜头运动一个"参照物"，让移动看得出来，又不抢主视觉 */}
-      <div style={{
-        position: 'absolute', inset: -1200,
-        backgroundImage: 'radial-gradient(circle, rgba(26,30,42,0.09) 1.3px, transparent 1.7px)',
-        backgroundSize: '190px 190px',
-        transform: `translate(${-(cam.cx * cam.s * 0.55 % 190)}px, ${-(cam.cy * cam.s * 0.55 % 190)}px)`,
-        pointerEvents: 'none',
-      }} />
-      <div style={{ position: 'absolute', inset: 0, backgroundImage: `url("${PAPER_VIGNETTE}")`, backgroundSize: '1920px 1080px', pointerEvents: 'none' }} />
-
+    <AbsoluteFill style={{ backgroundColor: '#F2E6C6', overflow: 'hidden' }}>
       <div style={wrapperStyle}>
-        {/* 3D 时给“纸卡”补一层纸面：旋转后四边会露出来，有纸纹才像一张被抬起的纸，
-            而不是把画面直接扭斜。只在倾斜时显示，正常阶段仍是原来的无限纸。 */}
-        <div style={{
-          position: 'absolute', inset: 0, pointerEvents: 'none',
-          backgroundImage: `url("${PAPER_TILE}")`, backgroundSize: '512px 512px',
-          opacity: 0.92 * tiltPower,
-        }} />
-        {/* 3D 纸卡投影：只在大角度倾斜时出现，让“纸被抬起来”看得见 */}
-        <div style={{
-          position: 'absolute', inset: 0, pointerEvents: 'none',
-          boxShadow: '0 48px 110px rgba(70,48,18,0.30), inset 0 0 0 1px rgba(255,255,255,0.22)',
-          opacity: tiltPower, borderRadius: 3,
-        }} />
         <svg viewBox="0 0 1920 1080" width={1920} height={1080} style={{ position: 'absolute' }}>
           <defs>
+            {/* 纸纹也放进世界坐标：镜头平移/推拉时，纸张颗粒和画稿一起动、一起缩放，
+                不再是一个固定在屏幕上的背景层。 */}
+            <pattern id="paperTile" width={512} height={512} patternUnits="userSpaceOnUse">
+              <image href={PAPER_TILE} width={512} height={512} />
+            </pattern>
+            <pattern id="paperBlotch" width={768} height={768} patternUnits="userSpaceOnUse">
+              <image href={PAPER_BLOTCH} width={768} height={768} />
+            </pattern>
             <filter id="sk" x="-20%" y="-20%" width="140%" height="140%">
               <feTurbulence type="fractalNoise" baseFrequency="0.03" numOctaves="3" seed="7" result="n" />
               <feDisplacementMap in="SourceGraphic" in2="n" scale="4" xChannelSelector="R" yChannelSelector="G" />
@@ -621,9 +572,18 @@ export const 路线镜头场景: React.FC = () => {
             </filter>
           </defs>
 
+          {/* 整张无限纸：底色 + 大块纸渍 + 细纸纹，全部跟随 worldTransform */}
+          <g transform={worldTransform}>
+            <rect x={-60000} y={-60000} width={120000} height={120000} fill="#F2E6C6" />
+            <rect x={-60000} y={-60000} width={120000} height={120000} fill="url(#paperTile)" />
+            {/* 大块纸渍叠在纸纹上（multiply），和纸纹同属世界层，不产生分层边界 */}
+            <rect x={-60000} y={-60000} width={120000} height={120000} fill="url(#paperBlotch)"
+              opacity={0.35} style={{ mixBlendMode: 'multiply' }} />
+          </g>
+
           {/* 路线面包屑：转场/拉远/侧移时沿路线撒极淡小点。
               给镜头运动一个参照物；不画完整路线，结尾的路线现形仍然成立。 */}
-          {(st.phase === 'pan' || st.phase === 'lift' || st.phase === 'sidestep') && (() => {
+          {(st.phase === 'pan' || st.phase === 'lift' || st.phase === 'sidestep' || st.phase === 'return') && (() => {
             const limit = st.phase === 'pan'
               ? SCENE_T[Math.min(st.si + 1, SCENE_T.length - 1)]
               : SCENE_T[st.si];
@@ -752,9 +712,12 @@ export const 路线镜头场景: React.FC = () => {
               聚焦完成后淡出，再由手绘笔正式画实体边框（用户要求边框必须由笔画出） */}
           {annotPt && (st.phase === 'lift' || st.phase === 'sidestep' || st.phase === 'focus') && (() => {
             const fade = st.phase === 'focus' ? 1 - clamp(st.local / ANNOT.focus, 0, 1) : 1;
+            // 拉远前半段先不显示，避免大倍率下虚线框被屏幕切掉一大块
+            const guideIn = st.phase === 'lift'
+              ? clamp((st.local / ANNOT.lift - 0.55) / 0.45, 0, 1) : 1;
             const lx = annotPt.x - VIDEO_W / 2, ty = annotPt.y - VIDEO_H / 2;
             return (
-              <g transform={worldTransform} opacity={0.5 * fade}>
+              <g transform={worldTransform} opacity={0.5 * fade * guideIn}>
                 <rect x={lx} y={ty} width={VIDEO_W} height={VIDEO_H} fill="none"
                   stroke={INK} strokeWidth={5} strokeDasharray="24 22" />
                 {[[lx, ty], [lx + VIDEO_W, ty], [lx, ty + VIDEO_H], [lx + VIDEO_W, ty + VIDEO_H]].map(([x, y], i) => (
@@ -806,12 +769,17 @@ export const 路线镜头场景: React.FC = () => {
           </Sequence>
         )}
 
-        {/* 手绘笔：屏幕坐标层，跟 wrapper 一起做 3D 侧拍。
-            蒙太奇并行绘制时 A、B 各一支笔；普通绘制/画框时一支。 */}
+        {/* 手绘笔：屏幕坐标层，跟镜头平移/推拉同步；蒙太奇并行绘制时 A、B 各一支笔。 */}
         {st.phase === 'mDrawAB' && penA && renderPen(penA, 'penA', 96)}
         {st.phase === 'mDrawAB' && penB && renderPen(penB, 'penB', 96)}
         {(st.phase === 'draw' || st.phase === 'border') && penTarget && renderPen(penTarget, 'pen', 110)}
       </div>
+
+      {/* 屏幕暗角：只是镜头光晕，不参与纸面运动，所以放在世界层之外 */}
+      <div style={{
+        position: 'absolute', inset: 0, backgroundImage: `url("${PAPER_VIGNETTE}")`,
+        backgroundSize: '1920px 1080px', pointerEvents: 'none', zIndex: 940,
+      }} />
 
       {/* 左下角幕号 */}
       <div style={{ position: 'absolute', left: 42, bottom: 30, fontFamily: '"Ma Shan Zheng", serif', fontSize: 34, color: INK, opacity: 0.72 }}>
@@ -886,18 +854,17 @@ export const 路线镜头场景: React.FC = () => {
           mReveal: '蒙太奇·双图显影', mHold: '蒙太奇·同框停留',
         };
         badges.push(`阶段：${phaseName[st.phase] || st.phase}`);
-        const tiltMag = Math.hypot(cam.tiltX, cam.tiltY);
         if (st.phase === 'pan' || st.phase === 'montage' || st.phase === 'return') {
           badges.push(`速度坡 / 焦点转移 / 景深假象`);
-          if (tiltMag > 0.5) badges.push(`3D侧拍 ${tiltMag.toFixed(1)}°`);
         }
         if (isMontPhase(st.phase)) {
           badges.push(st.phase === 'mDrawAB' ? '两图并行绘制（A/B 同时）' : '双图蒙太奇同框');
-          if (tiltMag > 0.5) badges.push(`3D往返 ${tiltMag.toFixed(1)}°`);
+          if (st.phase === 'mDrawAB') badges.push('镜头左右 2 次（A→B→A）');
         }
-        if (tiltMag > 0.5 && !['pan', 'return', 'montage'].includes(st.phase)) {
-          badges.push(`纸卡 3D ${tiltMag.toFixed(1)}°`);
-        }
+        if (st.phase === 'lift') badges.push('镜头拉远（纸面连续，不旋转）');
+        if (st.phase === 'sidestep') badges.push('镜头侧移（纸面连续，不旋转）');
+        if (st.phase === 'focus') badges.push('镜头推近 1.15×');
+        if (st.phase === 'return') badges.push('镜头返回主线');
         if (st.phase === 'draw' && sd.burst
           && st.local >= sd.drawFrames * 0.30 && st.local <= sd.drawFrames * 0.50) {
           badges.push('快闪 burst（中段 9 帧）');
@@ -912,7 +879,7 @@ export const 路线镜头场景: React.FC = () => {
         if (sd.paths.some((p) => p.accent)) badges.push('橘色点睛');
         if (SOUNDS.some((s) => s.scene === st.si + 1)) badges.push('真实环境音');
         if (st.phase === 'video') badges.push('仅保留视频原声');
-        badges.push('双层纸纹视差');
+        badges.push('整张纸同步移动');
         badges.push('字幕自动避让');
         return (
           <div style={{
