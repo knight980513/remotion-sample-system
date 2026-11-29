@@ -1,0 +1,45 @@
+{
+  "name": "remotion-sample-system",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "remotion studio src/index.ts",
+    "studio": "remotion studio src/index.ts",
+    "render": "remotion render src/index.ts",
+    "lint": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@paper-design/shaders-react": "^0.0.80",
+    "@react-three/drei": "^9.122.0",
+    "@react-three/fiber": "^8.18.0",
+    "@remotion/cli": "^4.0.519",
+    "@remotion/google-fonts": "^4.0.519",
+    "@remotion/media": "^4.0.519",
+    "@remotion/motion-blur": "^4.0.519",
+    "@remotion/noise": "^4.0.519",
+    "@remotion/paths": "^4.0.519",
+    "@remotion/preload": "^4.0.519",
+    "@remotion/shapes": "^4.0.519",
+    "@remotion/three": "^4.0.519",
+    "@remotion/transitions": "^4.0.519",
+    "@tailwindcss/postcss": "^4.3.3",
+    "@types/three": "^0.184.1",
+    "culori": "^4.0.2",
+    "flubber": "^0.4.2",
+    "lucide-react": "^1.37.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "remotion": "^4.0.519",
+    "svg-path-properties": "^2.0.2",
+    "tailwindcss": "^4.3.3",
+    "three": "^0.184.0",
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "prettier": "^3.9.6",
+    "typescript": "^5.6.0"
+  }
+}

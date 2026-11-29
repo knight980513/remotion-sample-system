@@ -1,0 +1,182 @@
+import React from "react";
+import { AbsoluteFill, Img, staticFile, interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
+import { Video } from "@remotion/media";
+
+export const 视频配置 = {
+  id: "档案解说-武器思辨",
+  fps: 30,
+  width: 1920,
+  height: 1080,
+  durationInFrames: 1380,
+} as const;
+
+const C = { bg: "#202331", white: "#F5F3E8", yellow: "#F4DC68" };
+
+const ASSETS = {
+  character: staticFile("素材/档案解说/character-rmbg.png"),
+  tank: staticFile("素材/档案解说/tank-rmbg.png"),
+  mortar: staticFile("素材/档案解说/mortar-rmbg.png"),
+  cannon: staticFile("素材/档案解说/cannon-rmbg.png"),
+  apc: staticFile("素材/档案解说/apc-rmbg.png"),
+  soldier: staticFile("素材/档案解说/soldier-old.png"),
+  halftrack: staticFile("素材/档案解说/halftrack-rmbg.png"),
+  bgVideo: staticFile("city_street_night_1_pexels_540p.mp4"),
+};
+
+const TextTicker: React.FC<{ text: string; startFrame: number; speed?: number; style?: React.CSSProperties }> = ({ text, startFrame, speed = 1.12, style }) => {
+  const frame = useCurrentFrame();
+  const idx = Math.min(text.length, Math.floor(Math.max(0, frame - startFrame) / speed));
+  const display = text.substring(0, idx);
+  return <div style={{ whiteSpace: "pre-wrap", wordBreak: "break-word", overflowWrap: "anywhere", willChange: "transform", ...style }}><span dangerouslySetInnerHTML={{ __html: display }} /></div>;
+};
+
+const PaperBackground: React.FC = () => {
+  const frame = useCurrentFrame();
+  return (
+    <AbsoluteFill style={{ backgroundColor: "#171b2e", overflow: "hidden" }}>
+      <Video src={ASSETS.bgVideo} muted loop style={{ position: "absolute", width: "100%", height: "100%", objectFit: "cover", filter: "blur(16px) brightness(0.42) saturate(0.6)", opacity: 0.48, transform: "scale(1.06)" }} />
+      <div style={{ position: "absolute", inset: 0, background: "radial-gradient(ellipse at 50% 55%, transparent 52%, rgba(0,0,0,0.62) 100%)" }} />
+    </AbsoluteFill>
+  );
+};
+
+interface Scene {
+  id: number; startFrame: number; endFrame: number;
+  person?: boolean; weapon?: keyof typeof ASSETS | null;
+  triple?: string[];
+  headline: { white: string; yellow: string; size: number };
+  headline2?: { white: string; yellow: string; size: number };
+  headline3?: { white: string; yellow: string; size: number };
+  dialogue: string; dialogue2?: string;
+  fullScreen?: boolean; sepia?: boolean; kenBurns?: boolean;
+  headlinePos: "top" | "center" | "right";
+  weaponPos: "center" | "centerLow" | "left" | "right" | "centerCover";
+  layer: "textAbove" | "textBelow";
+}
+
+const TIMELINE: Scene[] = [
+  { id: 1, startFrame: 0, endFrame: 110, person: true, headline: { white: "抗战", yellow: "中国军队", size: 112 }, dialogue: "抗战时期，中国军队的装备究竟有多差？", headlinePos: "right", weaponPos: "center", layer: "textAbove" },
+  { id: 2, startFrame: 110, endFrame: 260, weapon: "tank", headline: { white: "重炮", yellow: "坦克", size: 236 }, dialogue: "一辆重型坦克的造价，能换几十门迫击炮。", headlinePos: "top", weaponPos: "centerCover", layer: "textBelow" },
+  { id: 3, startFrame: 260, endFrame: 460, weapon: "mortar", headline: { white: "轻炮", yellow: "迫击炮", size: 224 }, headline2: { white: "是不是", yellow: "更好", size: 208 }, headline3: { white: "再想想", yellow: "代价", size: 96 }, dialogue: "轻炮机动灵活，适合山地作战。", dialogue2: "如果全换成迫击炮，是不是更好？", headlinePos: "top", weaponPos: "left", layer: "textAbove" },
+  { id: 4, startFrame: 460, endFrame: 580, fullScreen: true, headline: { white: "这种假设", yellow: "好吗？", size: 176 }, dialogue: "这种“全轻量化”假设，听起来省钱，实战中却可能付出更大代价。", headlinePos: "center", weaponPos: "center", layer: "textAbove" },
+  { id: 5, startFrame: 580, endFrame: 780, triple: ["apc", "tank", "halftrack"], headline: { white: "装甲", yellow: "不可替代", size: 168 }, dialogue: "装甲突击、坦克碾压、半履带支援——三种形态，同一使命。", headlinePos: "top", weaponPos: "center", layer: "textAbove" },
+  { id: 6, startFrame: 780, endFrame: 900, weapon: "cannon", headline: { white: "重型", yellow: "加农炮", size: 218 }, dialogue: "远程加农炮的大威力与压制能力，在攻坚战中无可替代。", headlinePos: "top", weaponPos: "center", layer: "textAbove" },
+  { id: 7, startFrame: 900, endFrame: 1020, fullScreen: true, headline: { white: "有效杀伤", yellow: "摧毁工事", size: 164 }, headline2: { white: "步坦", yellow: "协同", size: 184 }, dialogue: "一次齐射摧毁半年工事。", dialogue2: "真正的关键是步坦协同。", headlinePos: "center", weaponPos: "center", layer: "textAbove" },
+  { id: 8, startFrame: 1020, endFrame: 1120, weapon: "soldier", sepia: true, headline: { white: "抗战", yellow: "老照片", size: 192 }, dialogue: "泛黄照片里，年轻面孔用最简陋的装备守住阵地。", headlinePos: "right", weaponPos: "left", layer: "textBelow" },
+  { id: 9, startFrame: 1120, endFrame: 1260, weapon: "cannon", kenBurns: true, headline: { white: "持续火力", yellow: "弹药焦虑", size: 158 }, dialogue: "重炮的持续火力背后，是巨大的弹药与后勤焦虑。", headlinePos: "top", weaponPos: "right", layer: "textAbove" },
+  { id: 10, startFrame: 1260, endFrame: 1380, fullScreen: true, headline: { white: "历史选择", yellow: "技术与人", size: 176 }, dialogue: "最终答案：不是不想换，是技术、后勤与人的平衡，决定了历史的选择。", headlinePos: "center", weaponPos: "center", layer: "textAbove" },
+];
+
+const SceneView: React.FC<{ scene: Scene }> = ({ scene }) => {
+  const frame = useCurrentFrame();
+  const rel = frame - scene.startFrame;
+  const dur = scene.endFrame - scene.startFrame;
+  const has2 = !!scene.headline2;
+  const has3 = !!scene.headline3;
+  const t1End = has2 ? dur * 0.38 : dur;
+  const t2End = has3 ? dur * 0.70 : dur;
+  const inPhase2 = has2 && rel >= t1End && rel < t2End;
+  const inPhase3 = has3 && rel >= t2End;
+  const curHead = inPhase3 && scene.headline3 ? scene.headline3 : inPhase2 && scene.headline2 ? scene.headline2 : scene.headline;
+  const curDia = inPhase2 || inPhase3 ? (scene.dialogue2 || scene.dialogue) : scene.dialogue;
+  const hRel = inPhase3 ? rel - t2End : inPhase2 ? rel - t1End : rel;
+  const diaStart = inPhase2 ? scene.startFrame + t1End + 8 : inPhase3 ? scene.startFrame + t2End + 8 : scene.startFrame + 44;
+  const variant = scene.id % 4;
+  const isSlam = scene.id === 2;
+  const slamP = isSlam ? spring({ frame: rel - 30, fps: 30, config: { damping: 7, stiffness: 190 } }) : 1;
+  const weaponX = variant === 0 ? interpolate(rel, [0, 28], [-1920, 0], { extrapolateLeft: "clamp", extrapolateRight: "clamp" }) : variant === 1 ? interpolate(rel, [0, 28], [1920, 0], { extrapolateLeft: "clamp", extrapolateRight: "clamp" }) : 0;
+  const weaponY = isSlam ? (1 - slamP) * -1080 : variant === 2 ? interpolate(rel, [0, 32], [1080, 0], { extrapolateLeft: "clamp", extrapolateRight: "clamp" }) : variant === 3 ? interpolate(rel, [0, 32], [-1080, 0], { extrapolateLeft: "clamp", extrapolateRight: "clamp" }) : 0;
+  const weaponScale = isSlam ? 0.78 + slamP * 0.22 : interpolate(rel, [0, 32], [0.78, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
+  const weaponOp = interpolate(rel, [0, 10], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
+  const nudgeX = scene.id === 6 ? interpolate(Math.max(0, rel - 20), [0, 18], [0, 18], { extrapolateLeft: "clamp", extrapolateRight: "clamp" }) : 0;
+  const personX = interpolate(rel, [0, 28], [-1920, -20], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
+  const personOp = interpolate(rel, [0, 14], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
+  const whiteX1 = interpolate(Math.max(0, rel - 6), [0, 22], [-1920, 0], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
+  const yellowX1 = interpolate(Math.max(0, rel - 18), [0, 22], [1920, 0], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
+  const whiteX2 = interpolate(Math.max(0, (inPhase2 ? rel - t1End : inPhase3 ? rel - t2End : rel) - 6), [0, 22], [-1920, 0], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
+  const yellowX2 = interpolate(Math.max(0, (inPhase2 ? rel - t1End : inPhase3 ? rel - t2End : rel) - 18), [0, 22], [1920, 0], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
+  const whiteOp1 = interpolate(Math.max(0, rel - 6), [0, 16], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
+  const yellowOp1 = interpolate(Math.max(0, rel - 18), [0, 16], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
+  const outT = Math.max(0, rel - (dur - 20));
+  const outX = interpolate(outT, [0, 20], [0, scene.id % 2 === 0 ? -1920 : 1920], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
+  const outOp = interpolate(outT, [0, 14], [1, 0], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
+  const camFocusX = scene.id === 3 && inPhase2 ? interpolate(rel - t1End, [18, 46], [0, -320], { extrapolateLeft: "clamp", extrapolateRight: "clamp" }) : scene.id === 3 && inPhase3 ? -320 : 0;
+  const showHead1 = !has2 || rel < dur - 20;
+  const showHead2 = has2 && rel >= t1End - 8;
+  const showHead3 = has3 && rel >= t2End - 8;
+  const headlineZ = scene.layer === "textAbove" ? 4 : 1;
+  const weaponZ = scene.layer === "textAbove" ? 1 : 3;
+  const headlineStyle: React.CSSProperties = scene.headlinePos === "top" ? { position: "absolute", top: 48, left: 36, right: 36, textAlign: "center", zIndex: headlineZ } : scene.headlinePos === "center" ? { position: "absolute", top: "42%", left: 36, right: 36, transform: "translateY(-50%)", textAlign: "center", zIndex: headlineZ } : { position: "absolute", top: 88, left: 36, right: 36, textAlign: "center", zIndex: headlineZ };
+  const weaponContainerStyle: React.CSSProperties = scene.weaponPos === "left" ? { justifyContent: "center", alignItems: "center", paddingRight: 380 } : scene.weaponPos === "right" ? { justifyContent: "center", alignItems: "center", paddingLeft: 380 } : scene.weaponPos === "centerLow" ? { justifyContent: "center", alignItems: "flex-end", paddingBottom: 40 } : scene.weaponPos === "centerCover" ? { justifyContent: "center", alignItems: "center" } : { justifyContent: "center", alignItems: "center" };
+  const triple = (scene as any).triple as string[] | undefined;
+  const tripleIdx = triple ? Math.min(2, Math.floor(Math.max(0, rel - 10) / 22)) : -1;
+  return (
+    <AbsoluteFill style={{ transform: `translateX(${outX + camFocusX}px)`, opacity: outOp, willChange: "transform, opacity" }}>
+      {scene.person && <Img src={ASSETS.character} style={{ position: "absolute", left: -20, bottom: -40, width: 620, height: 900, objectFit: "contain", transform: `translateX(${personX}px)`, opacity: personOp, filter: "grayscale(0.18) contrast(1.12) brightness(0.97) saturate(0.85) drop-shadow(0 12px 24px rgba(0,0,0,0.6))", zIndex: 1, willChange: "transform" }} />}
+      {scene.id === 2 ? (
+        <AbsoluteFill style={{ justifyContent: "center", alignItems: "center", zIndex: weaponZ, display: "flex", gap: 18, paddingTop: 40, willChange: "transform" } as any}>
+          <Img src={ASSETS.tank} style={{ width: 520, height: 360, objectFit: "contain", transform: `translate(${weaponX}px, ${weaponY}px) scale(${weaponScale * 0.62})`, opacity: weaponOp, filter: "drop-shadow(0 14px 24px rgba(0,0,0,0.55))", flexShrink: 0, willChange: "transform" }} />
+          <div style={{ fontSize: 96, fontWeight: 900, color: C.white, opacity: interpolate(rel, [32, 44], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" }), transform: `translateY(${interpolate(rel, [32, 44], [30, 0], { extrapolateLeft: "clamp", extrapolateRight: "clamp" })}px)` }}>=</div>
+          <div style={{ display: "flex", gap: 8 }}>
+            {[0, 1, 2, 3, 4].map((i) => {
+              const p = interpolate(Math.max(0, rel - 46 - i * 6), [0, 16], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
+              const x = interpolate(Math.max(0, rel - 46 - i * 6), [0, 16], [800, 0], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
+              return <Img key={i} src={ASSETS.mortar} style={{ width: 110, height: 140, objectFit: "contain", transform: `translateX(${x}px) scale(${0.9 + p * 0.1})`, opacity: p, filter: "drop-shadow(0 8px 14px rgba(0,0,0,0.45))", willChange: "transform" }} />;
+            })}
+          </div>
+        </AbsoluteFill>
+      ) : triple ? (
+        <AbsoluteFill style={{ justifyContent: "center", alignItems: "center", zIndex: weaponZ, willChange: "transform" } as any}>
+          <div style={{ width: 1820, height: 760, display: "flex", justifyContent: "center", alignItems: "center", gap: 16, marginTop: 40 }}>
+            {triple.map((k, i) => {
+              const p = i <= tripleIdx ? 1 : 0;
+              const s = interpolate(p, [0, 1], [0.76, 1]);
+              const y = interpolate(p, [0, 1], [1100, 0]);
+              const x = p ? 0 : i === 0 ? -1920 : i === 2 ? 1920 : 0;
+              return <Img key={k} src={ASSETS[k as keyof typeof ASSETS]} style={{ width: 560, height: 640, objectFit: "contain", transform: `translate(${x}px, ${y}px) scale(${s})`, opacity: p, filter: "drop-shadow(0 14px 24px rgba(0,0,0,0.55))", flexShrink: 0, willChange: "transform" }} />;
+            })}
+          </div>
+        </AbsoluteFill>
+      ) : scene.weapon && !scene.fullScreen && (
+        <AbsoluteFill style={{ ...weaponContainerStyle, zIndex: weaponZ, display: "flex", willChange: "transform" } as any}>
+          <Img src={ASSETS[scene.weapon as keyof typeof ASSETS]} style={{ maxHeight: "82%", maxWidth: "90%", width: scene.weaponPos === "centerCover" ? 1400 : undefined, objectFit: "contain", transform: `translate(${weaponX + nudgeX}px, ${weaponY}px) scale(${weaponScale})`, opacity: weaponOp, filter: "drop-shadow(0 16px 32px rgba(0,0,0,0.65))", willChange: "transform, opacity" }} />
+        </AbsoluteFill>
+      )}
+      <div style={headlineStyle}>
+        {showHead1 && (
+          <div style={{ display: "flex", justifyContent: "center", gap: 16, alignItems: "baseline", flexWrap: "wrap" }}>
+            <span style={{ fontSize: scene.headline.size, fontWeight: 900, fontFamily: "Noto Serif SC, SimHei, serif", color: C.white, display: "inline-block", transform: `translateX(${whiteX1}px)`, opacity: whiteOp1, textShadow: "0 4px 0 rgba(0,0,0,0.6)", lineHeight: 1, willChange: "transform" }}>{scene.headline.white}</span>
+            <span style={{ fontSize: scene.headline.size, fontWeight: 900, fontFamily: "Noto Serif SC, SimHei, serif", color: C.yellow, display: "inline-block", transform: `translateX(${yellowX1}px)`, opacity: yellowOp1, textShadow: "0 4px 0 rgba(0,0,0,0.6)", lineHeight: 1, willChange: "transform" }}>{scene.headline.yellow}</span>
+          </div>
+        )}
+        {showHead2 && scene.headline2 && (
+          <div style={{ display: "flex", justifyContent: "center", gap: 16, marginTop: 18, opacity: interpolate(Math.max(0, rel - t1End), [0, 16], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" }), willChange: "opacity" } as any}>
+            <span style={{ fontSize: scene.headline2.size, fontWeight: 900, color: C.white, textShadow: "0 3px 0 rgba(0,0,0,0.6)", transform: `translateX(${whiteX2}px)`, display: "inline-block", willChange: "transform" }}>{scene.headline2.white}</span>
+            <span style={{ fontSize: scene.headline2.size, fontWeight: 900, color: C.yellow, textShadow: "0 3px 0 rgba(0,0,0,0.6)", transform: `translateX(${yellowX2}px)`, display: "inline-block", willChange: "transform" }}>{scene.headline2.yellow}</span>
+          </div>
+        )}
+        {showHead3 && scene.headline3 && (
+          <div style={{ display: "flex", justifyContent: "center", gap: 14, marginTop: 14, transform: `translateX(${interpolate(Math.max(0, rel - t2End), [0, 22], [-900, 0], { extrapolateLeft: "clamp", extrapolateRight: "clamp" })}px)`, opacity: interpolate(Math.max(0, rel - t2End), [0, 16], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" }) }}>
+            <span style={{ fontSize: scene.headline3.size, fontWeight: 900, color: C.white }}>{scene.headline3.white}</span>
+            <span style={{ fontSize: scene.headline3.size, fontWeight: 900, color: C.yellow }}>{scene.headline3.yellow}</span>
+          </div>
+        )}
+      </div>
+      <div style={{ position: "absolute", left: 60, right: 60, bottom: 48, display: "flex", justifyContent: "center", zIndex: 5 }}>
+        <TextTicker text={inPhase2 || inPhase3 ? (scene.dialogue2 || scene.dialogue) : scene.dialogue} startFrame={inPhase2 ? scene.startFrame + t1End + 8 : inPhase3 ? scene.startFrame + t2End + 8 : scene.startFrame + 44} speed={1.15} style={{ fontSize: 32, fontWeight: 700, fontFamily: "Noto Sans SC, SimHei, sans-serif", color: "#fff", textAlign: "center", lineHeight: 1.5, padding: "12px 22px", background: "rgba(0,0,0,0.38)", borderRadius: 12, maxWidth: 1420, textShadow: "2px 2px 0 #000, -2px -2px 0 #000, 2px -2px 0 #000, -2px 2px 0 #000, 0 4px 14px rgba(0,0,0,0.5)", border: "1px solid rgba(255,255,255,0.08)" }} />
+      </div>
+    </AbsoluteFill>
+  );
+};
+const 档案解说: React.FC = () => {
+  const frame = useCurrentFrame();
+  const scene = TIMELINE.find((s) => frame >= s.startFrame && frame < s.endFrame);
+  if (!scene) return <AbsoluteFill style={{ backgroundColor: C.bg }} />;
+  return (
+    <AbsoluteFill style={{ backgroundColor: C.bg, overflow: "hidden" }}>
+      <PaperBackground />
+      <SceneView scene={scene} />
+    </AbsoluteFill>
+  );
+};
+export default 档案解说;

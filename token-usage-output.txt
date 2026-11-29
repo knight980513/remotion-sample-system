@@ -1,0 +1,138 @@
+═══════════════════════════════════════════════════════════════════════════
+Token Analysis: Session ses_f9d4b7887ffe7mPDyB4iBwdKVP
+Model: mimo-v2.5-free
+═══════════════════════════════════════════════════════════════════════════
+
+WARNINGS
+───────────────────────────────────────────────────
+- OpenCode export failed for session ses_f9d4b7887ffe7mPDyB4iBwdKVP. Context sections were skipped: opencode export exited with code 1: 'opencode' �����ڲ����ⲿ���Ҳ���ǿ����еĳ���
+���������ļ���
+- Could not fetch tool metadata for opencode/mimo-v2.5-free. Skill and subagent catalog sections were skipped: {"name":"BadRequest","data":{"message":"Missing key\n  at [\"provider\"]","kind":"Query"}}
+
+TOKEN BREAKDOWN BY CATEGORY
+─────────────────────────────────────────────────────────────────────────
+Estimated using tokenizer analysis of message content:
+
+Input Categories:
+  USER      █████░░░░░░░░░░░░░░░░░░░░░░░░░    15.4% (21,434)
+  TOOLS     █████████████████████████░░░░░   84.6% (117,412)
+
+  Subtotal: 138,846 estimated input tokens
+
+Output Categories:
+  ASSISTANT ████████████████████████████░░     94.4% (8,448)
+  REASONING ██░░░░░░░░░░░░░░░░░░░░░░░░░░░░        5.6% (498)
+
+  Subtotal: 8,946 estimated output tokens
+
+Local Total: 147,792 tokens (estimated)
+
+TOOL USAGE BREAKDOWN
+─────────────────────────────────────────────────────────────────────────
+read                 ██████████████████████████░░░░   88.1% (103,386)   23x
+bash                 ██░░░░░░░░░░░░░░░░░░░░░░░░░░░░      7.6% (8,878)   13x
+task                 █░░░░░░░░░░░░░░░░░░░░░░░░░░░░░      3.4% (3,939)    1x
+todowrite            ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░      1.0% (1,171)    7x
+write                ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░         0.0% (30)    6x
+edit                 ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░          0.0% (8)    2x
+
+TOP CONTRIBUTORS
+─────────────────────────────────────────────────────────────────────────
+• read                         103,386 tokens (70.0%)
+• bash                         8,878 tokens (6.0%)
+• User#7                       8,566 tokens (5.8%)
+• User#5                       5,173 tokens (3.5%)
+• User#3                       4,403 tokens (3.0%)
+
+═══════════════════════════════════════════════════════════════════════════
+MOST RECENT API CALL
+─────────────────────────────────────────────────────────────────────────
+
+Raw telemetry from last API response:
+  Input (fresh):         81,452 tokens
+  Cache read:                 0 tokens
+  Output:                 1,316 tokens
+  Provider total:        82,768 tokens
+  ─────────────────────────────────────
+  Total:                 82,768 tokens
+
+═══════════════════════════════════════════════════════════════════════════
+SESSION TOTALS (All 54 API calls)
+─────────────────────────────────────────────────────────────────────────
+
+Assistant messages observed: 55 (structural count)
+
+Total tokens processed across the entire session (for cost calculation):
+
+  Input tokens:         854,018 (fresh tokens across all calls)
+  Cache read:         5,362,085 (cached tokens across all calls)
+  Cache write:                0 (tokens written to cache)
+  Output tokens:         57,602 (all model responses)
+  Reasoning tokens:       9,012 (thinking/reasoning)
+  ─────────────────────────────────────
+  Session Total:      6,282,717 tokens (for billing)
+  Cache read calls:          53 / 54
+  Cache write calls:          0 / 54
+
+═══════════════════════════════════════════════════════════════════════════
+SESSION COST
+─────────────────────────────────────────────────────────────────────────
+
+Token usage breakdown:
+  Input tokens:         854,018
+  Output tokens:         57,602
+  Reasoning tokens:       9,012
+  Cache read:         5,362,085
+
+Per-model estimated API pricing:
+  opencode-go/muse-spark-1.2-contributor (53 calls): $0.1010
+    Input tokens:         772,566 × $0.10/M  = $0.0773
+    Output tokens:         65,298 × $0.20/M  = $0.0131
+    Cache read:         5,362,085 × $0.00/M  = $0.0107
+  opencode/mimo-v2.5-free (1 call): $0.0000
+    Input tokens:          81,452 × $0.00/M  = $0.0000
+    Output tokens:          1,316 × $0.00/M  = $0.0000
+
+  Blended input:      $0.0773
+  Blended output:     $0.0131
+  Blended cache read: $0.0107
+
+─────────────────────────────────────────────────────────────────────────
+ACTUAL COST (from API):  $0.1010
+
+Note: Actual cost is OpenCode-recorded provider cost. Estimates use live OpenCode model metadata when available, then bundled models.json pricing.
+
+═══════════════════════════════════════════════════════════════════════════
+AVAILABLE SUBAGENTS (in task tool definition)
+─────────────────────────────────────────────────────────────────────────
+
+These subagents are embedded in the task tool description and consume tokens on every API call.
+
+  Subagent               Description                                        Tokens
+  ───────────────────────────────────────────────────────────────────────
+  explore                Fast agent specialized for exploring codebases. U…    ~101
+  general                General-purpose agent for researching complex que…     ~28
+  ───────────────────────────────────────────────────────────────────────
+  Total: ~129 tokens (2 subagents available)
+
+  Note: Full task tool description is ~0 tokens (includes instructions/examples).
+
+═══════════════════════════════════════════════════════════════════════════
+SUBAGENT COSTS (1 child sessions, 6 API calls)
+─────────────────────────────────────────────────────────────────────────
+
+  explore                      $0.0052  (107,683 tokens, 6 calls)
+─────────────────────────────────────────────────────────────────────────
+Subagent Total:            $0.0052  (107,683 tokens, 6 calls)
+
+═══════════════════════════════════════════════════════════════════════════
+SUMMARY
+─────────────────────────────────────────────────────────────────────────
+
+                          Cost        Tokens          API Calls
+  Main session:      $    0.1010     6,282,717            54
+  Subagents:         $    0.0052       107,683             6
+─────────────────────────────────────────────────────────────────────────
+  TOTAL:             $    0.1062     6,390,400            60
+
+═══════════════════════════════════════════════════════════════════════════

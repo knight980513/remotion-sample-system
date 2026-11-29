@@ -1,0 +1,200 @@
+/* 复刻自 UIStyleHub 卡片样式集 */
+.container-root {
+    background-color: #e0e5ec;
+    background-image:
+        radial-gradient(at 0% 0%, rgba(79, 172, 254, 0.15) 0, transparent 50%),
+        radial-gradient(at 100% 100%, rgba(255, 154, 158, 0.15) 0, transparent 50%);
+    width: 100%;
+    height: 100%;
+    padding: 25px 20px;
+    font-family: system-ui, 'Segoe UI', Roboto, sans-serif;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    overflow: hidden;
+}
+
+.title-h1 {
+    margin-bottom: 20px;
+    color: #333;
+    font-weight: 800;
+    font-size: 36px;
+}
+
+.grid-layout {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 20px;
+    max-width: 1300px;
+    width: 100%;
+}
+
+.card-inner {
+    width: 100%;
+    height: 190px;
+    padding: 15px;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    text-align: center;
+    position: relative;
+}
+
+.card-inner h3 { margin: 0 0 6px 0; font-size: 1.1rem; z-index: 2; }
+.card-inner p { margin: 0; font-size: 0.75rem; line-height: 1.4; z-index: 2; }
+.card-icon { font-size: 1.8rem; margin-bottom: 6px; z-index: 2; }
+
+/* 1. 新拟态 (内凹态) */
+.style-neumorphism {
+    background: #e0e5ec;
+    border-radius: 30px;
+    box-shadow: inset 10px 10px 20px #bebebe, inset -10px -10px 20px #ffffff;
+    color: #444;
+    transform: scale(0.98);
+}
+
+/* 2. 现代极简 */
+.style-modern {
+    background: #ffffff;
+    border-radius: 20px;
+    box-shadow: 0 20px 50px rgba(0,0,0,0.1);
+    color: #2d3436;
+    transform: translateY(-8px);
+}
+
+/* 3. 极简线框 */
+.style-wireframe {
+    background: rgba(0,0,0,0.02);
+    border: 2px solid #000;
+    border-radius: 0px;
+    color: #333;
+}
+
+/* 4. 经典毛玻璃 */
+.style-classic-glass {
+    background: rgba(255, 255, 255, 0.4);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    border-radius: 20px;
+    border: 1px solid rgba(255, 255, 255, 0.5);
+    color: #222;
+}
+
+/* 5. 侧边强调 */
+.style-accent {
+    background: #ffffff;
+    border-radius: 8px;
+    border-left: 12px solid #4facfe;
+    box-shadow: 5px 5px 15px rgba(0,0,0,0.05);
+    color: #333;
+}
+
+/* 6. 玻璃拟态 */
+.glass-wrap {
+    background: linear-gradient(45deg, #ff9a9e, #fad0c4, #a1c4fd);
+    padding: 8px; border-radius: 32px;
+}
+.style-vibrant-glass {
+    background: rgba(255, 255, 255, 0.2);
+    backdrop-filter: blur(12px);
+    border: 1px solid rgba(255, 255, 255, 0.3);
+    border-radius: 24px;
+    color: #333;
+    height: 174px;
+}
+
+/* 7. 拟物化 (经典深色) */
+.style-skeuo-classic {
+    background: linear-gradient(145deg, #333, #111);
+    border-radius: 15px;
+    border: 2px solid #444;
+    box-shadow: 0 10px 20px rgba(0,0,0,0.5), inset 0 2px 3px rgba(255,255,255,0.2);
+    color: #eee;
+}
+.style-skeuo-classic h3 {
+    text-shadow: 0 -1px 0 black;
+    background: linear-gradient(#eee, #999);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+}
+
+/* 8. 波普复古 */
+.style-pop-retro {
+    background: #ffde03;
+    border: 4px solid #000;
+    box-shadow: 14px 14px 0px #000;
+    transform: translate(-4px, -4px);
+    border-radius: 0px;
+    color: #000;
+}
+
+/* 9. 3D粘土超现实 */
+.perspective-wrap { perspective: 1200px; width: 100%; }
+.style-3d-clay {
+    background: linear-gradient(135deg, #fffcf0 0%, #f5f5dc 100%);
+    border-radius: 45px;
+    color: #7a7a6a;
+    border: 1px solid rgba(255, 255, 255, 0.8);
+    box-shadow: 20px 30px 50px rgba(0,0,0,0.08), inset -15px -15px 30px rgba(0,0,0,0.05), inset 15px 15px 30px rgba(255,255,255,0.9);
+    animation: clayRotate 6s ease-in-out infinite;
+    transform-style: preserve-3d;
+}
+@keyframes clayRotate {
+    0% { transform: rotateX(10deg) rotateY(-15deg); }
+    50% { transform: rotateX(-5deg) rotateY(15deg); }
+    100% { transform: rotateX(10deg) rotateY(-15deg); }
+}
+
+/* 10. 酸性设计 */
+.style-acid {
+    background: #ccff00;
+    border: 3px solid #000;
+    color: #000;
+    border-radius: 0;
+    font-family: 'Montserrat', sans-serif;
+    text-transform: uppercase;
+}
+.style-acid h3 { font-weight: 900; font-style: italic; font-size: 1.5rem; transform: skew(-10deg); }
+.style-acid::before { content: "ACID"; position: absolute; font-size: 3.5rem; opacity: 0.1; font-weight: 900; top: 0; right: 0; }
+
+/* 11. 墨色岩层 */
+.rock-card {
+    background: linear-gradient(145deg, #353b4a 0%, #232836 100%);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    box-shadow: 0 20px 32px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255,255,255,0.06);
+    color: #eaeef2;
+    border-radius: 2rem;
+}
+
+/* 12. 琥珀 */
+.amber-card {
+    background: rgba(255, 215, 140, 0.1);
+    backdrop-filter: blur(22px);
+    -webkit-backdrop-filter: blur(22px);
+    border: 1px solid rgba(255, 200, 120, 0.35);
+    box-shadow: 0 18px 30px rgba(200, 130, 40, 0.3);
+    color: #fff5e6;
+    border-radius: 2.2rem;
+}
+.amber-card h3 { color: #ffddb0; }
+
+/* 13. 粘土拟态 */
+.clay-card {
+    background: #f5e6d3;
+    border: 2px solid #e0c9a6;
+    box-shadow: 0 14px 0 #c8a87c, 0 18px 24px rgba(0, 0, 0, 0.18);
+    border-radius: 3rem;
+    color: #5c4a32;
+}
+.clay-card h3 { color: #3e2e1f; }
+
+/* 14. 拟物化 (新增) */
+.skeuo-card {
+    background: linear-gradient(180deg, #5a5f6e 0%, #3a3f4a 100%);
+    border-radius: 2.2rem;
+    box-shadow: inset 0 3px 6px rgba(255, 255, 255, 0.25), inset 0 -6px 8px rgba(0, 0, 0, 0.55), 0 14px 24px rgba(0, 0, 0, 0.65);
+    border: 1px solid #6e7382;
+    color: #f2efe8;
+}

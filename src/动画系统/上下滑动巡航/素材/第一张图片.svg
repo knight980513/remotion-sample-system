@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 800">
+  <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#d9e7ee"/><stop offset="1" stop-color="#e7a477"/></linearGradient></defs>
+  <rect width="1200" height="800" fill="url(#g)"/>
+  <circle cx="950" cy="170" r="110" fill="#fff3c4" opacity=".85"/>
+  <path d="M0 610L260 360 430 520 650 240 1200 690V800H0Z" fill="#526b73" opacity=".9"/>
+  <path d="M0 680L330 470 520 610 780 390 1200 700V800H0Z" fill="#24353f" opacity=".75"/>
+  <text x="70" y="110" fill="#ffffff" font-family="sans-serif" font-size="38" font-weight="700" letter-spacing="8">FIRST CLUE</text>
+</svg>

@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="900" viewBox="0 0 900 900">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#14322e"/>
+      <stop offset="100%" stop-color="#0a1d1b"/>
+    </linearGradient>
+    <linearGradient id="cop" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#4f9e7e"/>
+      <stop offset="100%" stop-color="#2e6b54"/>
+    </linearGradient>
+  </defs>
+  <rect width="900" height="900" fill="url(#sky)"/>
+  <g fill="url(#cop)">
+    <path d="M 450 300 L 330 900 L 570 900 Z"/>
+    <rect x="430" y="180" width="40" height="200" rx="14"/>
+    <path d="M 450 180 Q 380 150 372 96 Q 430 120 450 150 Q 470 120 528 96 Q 520 150 450 180 Z"/>
+    <rect x="442" y="90" width="16" height="110" rx="8"/>
+    <circle cx="450" cy="82" r="26" fill="#e8b84a"/>
+    <path d="M 450 40 L 465 78 L 435 78 Z" fill="#e8b84a"/>
+    <rect x="300" y="470" width="150" height="34" rx="16" transform="rotate(24 300 470)"/>
+    <rect x="452" y="450" width="150" height="34" rx="16" transform="rotate(-24 452 450)"/>
+  </g>
+  <g fill="#dff0e6" opacity="0.9">
+    <path d="M 385 150 L 372 96 Q 430 120 450 150 Z" opacity="0.5"/>
+  </g>
+  <g stroke="#7fc4a4" stroke-width="7" stroke-linecap="round" opacity="0.75">
+    <path d="M 350 120 L 328 78 M 550 120 L 572 78 M 395 100 L 385 52 M 505 100 L 515 52 M 450 92 L 450 40"/>
+  </g>
+</svg>

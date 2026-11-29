@@ -1,0 +1,29 @@
+{
+  "compilerOptions": {
+    "target": "ES2020",
+    "lib": ["dom", "dom.iterable", "esnext"],
+    "allowJs": true,
+    "skipLibCheck": true,
+    "strict": false,
+    "esModuleInterop": true,
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "resolveJsonModule": true,
+    "jsx": "react-jsx",
+    "noEmit": true,
+    "baseUrl": ".",
+    "paths": {
+      "@/*": ["./*"],
+      "@/registry/*": ["./registry/*"],
+      "@/lib/*": ["./lib/*"],
+      "@/lib/customizer-config": ["./lib/customizer-config.ts"],
+      "@/lib/remocn-ui": ["./registry/remocn-ui/core/index.ts"],
+      "@/lib/remocn-ui/*": ["./registry/remocn-ui/core/*"],
+      "@/lib/remocn-icons": ["./registry/remocn-icons/icons-core/index.ts"],
+      "@/lib/remocn/*": ["./registry/remocn/*"],
+      "@/components/remocn/*": ["./registry/remocn-ui/*/index.tsx"]
+    }
+  },
+  "include": ["src/**/*.ts", "src/**/*.tsx", "remotion.config.ts"],
+  "exclude": ["node_modules", "registry", "lib"]
+}

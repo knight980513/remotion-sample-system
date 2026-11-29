@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2400" height="1200" viewBox="0 0 2400 1200">
+  <defs>
+    <filter id="wob" x="-20%" y="-20%" width="140%" height="140%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.007 0.012" numOctaves="3" seed="23" result="n"/>
+      <feDisplacementMap in="SourceGraphic" in2="n" scale="70" xChannelSelector="R" yChannelSelector="G"/>
+    </filter>
+    <pattern id="lights" width="26" height="26" patternUnits="userSpaceOnUse">
+      <circle cx="6" cy="7" r="1.7" fill="#ffd98a" opacity="0.95"/>
+      <circle cx="18" cy="4" r="1.1" fill="#ffc966" opacity="0.8"/>
+      <circle cx="12" cy="17" r="1.5" fill="#ffe2a8" opacity="0.9"/>
+      <circle cx="22" cy="20" r="1.0" fill="#ffc25e" opacity="0.7"/>
+      <circle cx="3" cy="21" r="0.9" fill="#ffdd9e" opacity="0.75"/>
+    </pattern>
+    <radialGradient id="cityGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="rgba(255,190,110,0.28)"/>
+      <stop offset="100%" stop-color="rgba(255,190,110,0)"/>
+    </radialGradient>
+  </defs>
+  <rect width="2400" height="1200" fill="#01030c"/>
+  <g filter="url(#wob)">
+    <path d="M 40 380 Q 260 220 500 300 Q 660 360 660 520 Q 620 680 420 700 Q 200 700 40 380 Z" fill="url(#lights)" opacity="0.75"/>
+    <path d="M 1520 200 Q 1800 120 2060 220 Q 2280 320 2300 520 Q 2280 700 2060 760 Q 1800 800 1600 700 Q 1480 600 1520 200 Z" fill="url(#lights)"/>
+    <path d="M 700 560 Q 900 480 1120 540 Q 1260 600 1220 720 Q 1140 820 940 800 Q 760 770 700 560 Z" fill="url(#lights)" opacity="0.85"/>
+    <path d="M 1300 740 Q 1480 680 1640 740 Q 1760 800 1700 900 Q 1580 970 1420 930 Q 1310 890 1300 740 Z" fill="url(#lights)" opacity="0.7"/>
+    <path d="M 120 700 Q 300 640 460 700 Q 560 760 500 860 Q 380 930 240 880 Q 130 830 120 700 Z" fill="url(#lights)" opacity="0.55"/>
+    <path d="M 1800 820 Q 1960 760 2100 820 Q 2200 880 2140 960 Q 2020 1020 1890 980 Q 1800 930 1800 820 Z" fill="url(#lights)" opacity="0.5"/>
+  </g>
+  <g filter="url(#wob)" opacity="0.9">
+    <ellipse cx="1820" cy="480" rx="300" ry="200" fill="url(#cityGlow)"/>
+    <ellipse cx="950" cy="660" rx="240" ry="150" fill="url(#cityGlow)"/>
+    <ellipse cx="520" cy="500" rx="200" ry="130" fill="url(#cityGlow)" opacity="0.7"/>
+  </g>
+</svg>

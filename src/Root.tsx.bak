@@ -1,0 +1,307 @@
+﻿// @ts-nocheck
+import { Composition, Folder } from "remotion";
+import { AnimatedBarChart as animated_bar_chart_Comp } from "./samples_offline/animated-bar-chart/index";
+import { AnimatedLineChart as animated_line_chart_Comp } from "./samples_offline/animated-line-chart/index";
+import { Backdrop as backdrop_Comp } from "./samples_offline/backdrop/index";
+import { BlurOutUp as blur_out_up_Comp } from "./samples_offline/blur-out-up/index";
+import { BottomUpLetters as bottom_up_letters_Comp } from "./samples_offline/bottom-up-letters/index";
+import { ChatToPreviewLayout as chat_to_preview_layout_Comp } from "./samples_offline/chat-to-preview-layout/index";
+import { ChromaticWave as chromatic_wave_Comp } from "./samples_offline/chromatic-wave/index";
+import { mulberry32 as confetti_Comp } from "./samples_offline/confetti/index";
+import { EcosystemConstellation as ecosystem_constellation_Comp } from "./samples_offline/ecosystem-constellation/index";
+import { ExtrudePop as extrude_pop_Comp } from "./samples_offline/extrude-pop/index";
+import { FadeThrough as fade_through_Comp } from "./samples_offline/fade-through/index";
+import { FocusBlurResolve as focus_blur_resolve_Comp } from "./samples_offline/focus-blur-resolve/index";
+import { GlassCodeBlock as glass_code_block_Comp } from "./samples_offline/glass-code-block/index";
+import { GooeyMorph as gooey_morph_Comp } from "./samples_offline/gooey-morph/index";
+import { InfiniteBentoPan as infinite_bento_pan_Comp } from "./samples_offline/infinite-bento-pan/index";
+import { InfiniteMarquee as infinite_marquee_Comp } from "./samples_offline/infinite-marquee/index";
+import { InlineHighlight as inline_highlight_Comp } from "./samples_offline/inline-highlight/index";
+import { KineticCenterBuild as kinetic_center_build_Comp } from "./samples_offline/kinetic-center-build/index";
+import { KineticWarp as kinetic_warp_Comp } from "./samples_offline/kinetic-warp/index";
+import { LineByLineSlide as line_by_line_slide_Comp } from "./samples_offline/line-by-line-slide/index";
+import { LiveCodeCompilation as live_code_compilation_Comp } from "./samples_offline/live-code-compilation/index";
+import { SAMPLE_LOGOS as logo_enter_Comp } from "./samples_offline/logo-enter/index";
+import { MarkerHighlight as marker_highlight_Comp } from "./samples_offline/marker-highlight/index";
+import { MaskRevealUp as mask_reveal_up_Comp } from "./samples_offline/mask-reveal-up/index";
+import { MatrixDecode as matrix_decode_Comp } from "./samples_offline/matrix-decode/index";
+import { MicroScaleFade as micro_scale_fade_Comp } from "./samples_offline/micro-scale-fade/index";
+import { PerCharacterRise as per_character_rise_Comp } from "./samples_offline/per-character-rise/index";
+import { PerspectiveMarquee as perspective_marquee_Comp } from "./samples_offline/perspective-marquee/index";
+import { PerspectiveSqueeze as perspective_squeeze_Comp } from "./samples_offline/perspective-squeeze/index";
+import { PerWordCrossfade as per_word_crossfade_Comp } from "./samples_offline/per-word-crossfade/index";
+import { RGBGlitchText as rgb_glitch_text_Comp } from "./samples_offline/rgb-glitch-text/index";
+import { ScaleDownFade as scale_down_fade_Comp } from "./samples_offline/scale-down-fade/index";
+import { ShaderCaustics as shader_caustics_Comp } from "./samples_offline/shader-caustics/index";
+import { ShaderStrata as shader_strata_Comp } from "./samples_offline/shader-strata/index";
+import { ShaderWeave as shader_weave_Comp } from "./samples_offline/shader-weave/index";
+import { SharedAxisY as shared_axis_y_Comp } from "./samples_offline/shared-axis-y/index";
+import { SharedAxisZ as shared_axis_z_Comp } from "./samples_offline/shared-axis-z/index";
+import { ShimmerSweep as shimmer_sweep_Comp } from "./samples_offline/shimmer-sweep/index";
+import { ShortSlideDown as short_slide_down_Comp } from "./samples_offline/short-slide-down/index";
+import { ShortSlideRight as short_slide_right_Comp } from "./samples_offline/short-slide-right/index";
+import { SimulatedCursor as simulated_cursor_Comp } from "./samples_offline/simulated-cursor/index";
+import { SlotMachineRoll as slot_machine_roll_Comp } from "./samples_offline/slot-machine-roll/index";
+import { SoftBlurIn as soft_blur_in_Comp } from "./samples_offline/soft-blur-in/index";
+import { SpringScaleIn as spring_scale_in_Comp } from "./samples_offline/spring-scale-in/index";
+import { StaggeredFadeUp as staggered_fade_up_Comp } from "./samples_offline/staggered-fade-up/index";
+import { StrikethroughReplace as strikethrough_replace_Comp } from "./samples_offline/strikethrough-replace/index";
+import { TerminalSimulator as terminal_simulator_Comp } from "./samples_offline/terminal-simulator/index";
+import { TopDownLetters as top_down_letters_Comp } from "./samples_offline/top-down-letters/index";
+import { TrackingIn as tracking_in_Comp } from "./samples_offline/tracking-in/index";
+import { VolumetricRays as volumetric_rays_Comp } from "./samples_offline/volumetric-rays/index";
+
+
+
+import 上下滑动巡航, { 视频配置 as 上下滑动配置 } from "./动画系统/上下滑动巡航/上下滑动巡航";
+import 上下滑动扩展, { 视频配置 as 扩展配置 } from "./动画系统/上下滑动巡航/上下滑动巡航-扩展";
+import 瀑布, { 视频配置 as 瀑布配置 } from "./动画系统/瀑布系统/瀑布";
+import Vox解释视频, { 视频配置 as Vox配置 } from "./动画系统/vox系统/Vox解释视频";
+import 手绘故事, { 视频配置 as 手绘配置 } from "./动画系统/手绘系统/手绘故事";
+import 手绘滑动, { 视频配置 as 手绘滑动配置 } from "./动画系统/手绘滑动系统/手绘滑动";
+import ChannelFirstVideoV3, { 视频配置 as 手绘滑动V3配置, channelFirstVideoV3Schema } from "./动画系统/手绘滑动系统/ChannelFirstVideoV3";
+import 手绘漫画, { 视频配置 as 手绘漫画配置, channelFirstVideoV5Schema } from "./动画系统/手绘漫画系统/手绘漫画";
+import 通用演示, { 视频配置 as 通用配置 } from "./动画系统/通用动画/通用演示";
+import Bloomberg卡片, { 视频配置 as Bloomberg配置 } from "./动画系统/通用动画/Bloomberg卡片";
+import 图文分层飞入, { 视频配置 as 图文分层配置 } from "./动画系统/图文分层飞入/图文分层飞入";
+import { KoreaBubbleVox, KOREA_VOX_TOTAL_FRAMES } from "./动画系统/vox系统/KoreaBubbleVox";
+
+import { ChatFrame } from "./动画系统/通用动画/3D聊天气泡/ChatFrame";
+import { InvestigationScene } from "./动画系统/通用动画/调查场景/InvestigationScene";
+import { CycleFlowchart } from "./动画系统/数据图表/循环流程图/CycleFlowchart";
+import { HoloDashboard } from "./动画系统/卡片陈列/全息桌面/HoloDashboard";
+import { Macintosh } from "./动画系统/通用动画/复古麦金塔/Macintosh";
+import { KineticTypoScene } from "./动画系统/文字动效/动态排版/KineticTypoScene";
+import { HighlightTextAnim } from "./动画系统/文字动效/文本高亮/HighlightTextAnim";
+import { ThreeDLineChart } from "./动画系统/数据图表/3D折线图/ThreeDLineChart";
+import { LineGrowthInSpace } from "./动画系统/数据图表/线条生长空间/LineGrowthInSpace";
+import { StockRibbonSpace } from "./动画系统/数据图表/霓虹折线/StockRibbonSpace";
+import { FourCornerHighlight } from "./动画系统/文字动效/四角高亮/FourCornerHighlight";
+import { IntroMontageEmotional } from "./动画系统/通用动画/情绪蒙太奇/IntroMontageEmotional";
+import { IntroMontageKnowledge } from "./动画系统/通用动画/知识蒙太奇/IntroMontageKnowledge";
+
+import { SearchScene } from "./动画系统/通用动画/搜索场景/SearchScene";
+import { AppleToEarth } from "./动画系统/通用动画/苹果变地球/AppleToEarth";
+import { StickmanAnimation } from "./动画系统/通用动画/火柴人跑步/StickmanAnimation";
+import { LiquidGlassStudio } from "./动画系统/通用动画/液态玻璃/LiquidGlassScene";
+import { KnowledgeMembrane } from "./动画系统/通用动画/知识薄膜/KnowledgeMembrane";
+import { FloatingFilmScene } from "./动画系统/背景转场/浮动胶片/FloatingFilm";
+import { AdvancedUniversityGallery } from "./动画系统/通用动画/高级大学画廊/AdvancedUniversityGallery";
+import { IncomeSlantedScene } from "./动画系统/文字动效/收入斜切入场/IncomeSlantedScene";
+import { ModernSlantedEntry } from "./动画系统/文字动效/现代斜切入场/ModernSlantedEntry";
+import { SlantedEntry } from "./动画系统/文字动效/斜切入场/SlantedEntry";
+import { FlyingQuotesScene } from "./动画系统/文字动效/弹簧飞入引语/FlyingQuotesScene";
+import { FlyingSentences } from "./动画系统/文字动效/弹簧飞入句子/FlyingSentences";
+import { VerticalSliceRemotion } from "./动画系统/背景转场/垂直切片/VerticalSlice";
+import { StackedTitle3D } from "./动画系统/文字动效/3D堆叠标题/StackedTitle3D";
+import { FilmStripTransition } from "./动画系统/背景转场/FilmStripTransition/FilmStripTransition";
+import { VideoScribeScene } from "./动画系统/通用动画/手绘视频场景/VideoScribeScene";
+import { NeonGridBackground } from "./动画系统/背景转场/霓虹网格背景/NeonGridBackground";
+import { ParticleNetworkBackground } from "./动画系统/背景转场/粒子网络背景/ParticleNetworkBackground";
+import { ArchiveDustBackground } from "./动画系统/背景转场/档案灰尘背景/ArchiveDustBackground";
+import { PerspectiveGrid } from "./动画系统/背景转场/透视网格/PerspectiveGrid";
+import { GridDemo } from "./动画系统/文字动效/网格演示/GridDemo";
+import { MapHighlightScene } from "./动画系统/地图/地图高亮场景/MapHighlightScene";
+import { MapHighlightCity } from "./动画系统/地图/地图城市高亮/MapHighlightCity";
+import { WorldMapHighlightCity } from "./动画系统/地图/世界地图城市高亮/WorldMapHighlightCity";
+import { MapChartAnimation } from "./动画系统/地图/地图图表动画/地图图表动画";
+
+import { MorandiGrid } from "./动画系统/卡片陈列/莫兰迪网格/莫兰迪网格";
+import { MorandiGridPro } from "./动画系统/卡片陈列/莫兰迪网格Pro/莫兰迪网格Pro";
+import { CinematicCard } from "./动画系统/卡片陈列/电影卡片/电影卡片";
+import { CinematicScene } from "./动画系统/卡片陈列/电影场景/电影场景";
+import { CinematicScenePro } from "./动画系统/卡片陈列/电影场景Pro/电影场景Pro";
+import { CommentCarousel } from "./动画系统/卡片陈列/评论轮播/评论轮播";
+import { IbuprofenCompare } from "./动画系统/卡片陈列/布洛芬对比/布洛芬对比";
+import { CornerToCornerTransition } from "./动画系统/背景转场/角对角转场/角对角转场";
+import { DocumentaryDualScene } from "./动画系统/卡片陈列/纪录片双屏/纪录片双屏场景";
+import { DocumentaryOverlay } from "./动画系统/卡片陈列/纪录片叠加/纪录片叠加";
+import { GlassmorphismGallery } from "./动画系统/卡片陈列/毛玻璃画廊/毛玻璃画廊";
+import { MainScene as JapanMainScene } from "./动画系统/卡片陈列/日本半导体/主场景";
+import { GlassProcess } from "./动画系统/卡片陈列/玻璃工艺/玻璃工艺";
+import { FilmStripTransition as NeumorphismGallery } from "./动画系统/背景转场/FilmStripTransition/FilmStripTransition";
+import { UIStyleHub } from "./动画系统/卡片陈列/UI风格库/UI风格库";
+import { PremiumGlassStudio } from "./动画系统/卡片陈列/高级玻璃工作室/高级玻璃工作室";
+import { TechCard } from "./动画系统/卡片陈列/科技卡片/科技卡片";
+import { ThreeDrivers as GdpKnowledge } from "./动画系统/数据图表/GDP知识/三大驱动";
+import { RequirementJourney } from "./动画系统/通用动画/需求旅程/需求旅程";
+import { EntrepreneurJourneyScene } from "./动画系统/通用动画/创业旅程/创业旅程场景";
+import { PaintingScene } from "./动画系统/通用动画/绘画场景/绘画场景";
+import { BuildingCollapseScene } from "./动画系统/通用动画/建筑倒塌/建筑倒塌场景";
+import { FeatherWindScene } from "./动画系统/通用动画/羽毛飘风/羽毛飘风场景";
+import { WhiteboardV4 } from "./动画系统/通用动画/白板V4/白板V4";
+import { ApiExplainerScene } from "./动画系统/通用动画/接口讲解/接口讲解场景";
+import { SupplyChainDemo } from "./动画系统/通用动画/供应链演示/供应链演示";
+import { SupplyChainWhiteboard } from "./动画系统/通用动画/供应链白板/供应链白板";
+
+export const RemotionRoot = () => {
+  return (
+    <>
+      <Folder name="shangxia-huadong">
+        <Composition id={上下滑动配置.id} component={上下滑动巡航} durationInFrames={上下滑动配置.durationInFrames} fps={上下滑动配置.fps} width={上下滑动配置.width} height={上下滑动配置.height} />
+        <Composition id={扩展配置.id} component={上下滑动扩展} durationInFrames={扩展配置.durationInFrames} fps={扩展配置.fps} width={扩展配置.width} height={扩展配置.height} />
+      </Folder>
+      <Folder name="pubu-system">
+        <Composition id={瀑布配置.id} component={瀑布} durationInFrames={瀑布配置.durationInFrames} fps={瀑布配置.fps} width={瀑布配置.width} height={瀑布配置.height} />
+      </Folder>
+      <Folder name="vox-system">
+        <Composition id={Vox配置.id} component={Vox解释视频} durationInFrames={Vox配置.durationInFrames} fps={Vox配置.fps} width={Vox配置.width} height={Vox配置.height} />
+        <Composition id="KoreaBubbleVox" component={KoreaBubbleVox} durationInFrames={KOREA_VOX_TOTAL_FRAMES} fps={30} width={1920} height={1080} />
+      </Folder>
+      <Folder name="shouhui-system">
+        <Composition id={手绘配置.id} component={手绘故事} durationInFrames={手绘配置.durationInFrames} fps={手绘配置.fps} width={手绘配置.width} height={手绘配置.height} />
+      </Folder>
+      <Folder name="shouhui-huadong">
+        <Composition id={手绘滑动配置.id} component={手绘滑动} durationInFrames={手绘滑动配置.durationInFrames} fps={手绘滑动配置.fps} width={手绘滑动配置.width} height={手绘滑动配置.height} />
+        <Composition id={手绘滑动V3配置.id} component={ChannelFirstVideoV3} durationInFrames={手绘滑动V3配置.durationInFrames} fps={手绘滑动V3配置.fps} width={手绘滑动V3配置.width} height={手绘滑动V3配置.height} schema={channelFirstVideoV3Schema} defaultProps={{ 滑动过渡帧数: 10, 初始延迟帧数: 20, 描边粗细: 4, 显示笔手: true }} />
+      </Folder>
+      <Folder name="shouhui-manhua">
+        <Composition id={手绘漫画配置.id} component={手绘漫画} durationInFrames={手绘漫画配置.durationInFrames} fps={手绘漫画配置.fps} width={手绘漫画配置.width} height={手绘漫画配置.height} schema={channelFirstVideoV5Schema} defaultProps={{ 描边粗细: 4, 显示笔手: true, 视频起始帧: 252, 视频渐显帧数: 8, 视频持续帧数: 390, 视频播放速度: 1, 视频裁剪开始: 0, 视频裁剪结束: 0, bubble1: { 对话文字: "镜头感真不错", 画面X: 784, 画面Y: 114, 起始帧: 300, 停留帧数: 300, 缩放: 1, 尾巴方向: "bottom" as const, 指向: "left" as const, 连接样式: "尖角" as const, 字号: 26, 形状: "round" as const, 宽度: 420, 高度: 0 }, bubble2: { 对话文字: "线条很顺滑", 画面X: 301, 画面Y: 107, 起始帧: 340, 停留帧数: 300, 缩放: 1, 尾巴方向: "bottom" as const, 指向: "right" as const, 连接样式: "圆圈" as const, 字号: 26, 形状: "cloud" as const, 宽度: 420, 高度: 0 }, bubble3: { 对话文字: "这一步很妙", 画面X: 826, 画面Y: 122, 起始帧: 1010, 停留帧数: 300, 缩放: 1, 尾巴方向: "bottom" as const, 指向: "left" as const, 连接样式: "尖角" as const, 字号: 26, 形状: "round" as const, 宽度: 420, 高度: 0 }, bubble4: { 对话文字: "颜色真好看", 画面X: 330, 画面Y: 72, 起始帧: 1050, 停留帧数: 300, 缩放: 1, 尾巴方向: "bottom" as const, 指向: "right" as const, 连接样式: "圆圈" as const, 字号: 26, 形状: "cloud" as const, 宽度: 420, 高度: 0 }, bubble5: { 对话文字: "太阳在微笑", 画面X: 990, 画面Y: 422, 起始帧: 1530, 停留帧数: 300, 缩放: 1, 尾巴方向: "bottom" as const, 指向: "left" as const, 连接样式: "尖角" as const, 字号: 26, 形状: "oval" as const, 宽度: 420, 高度: 0 }, bubble6: { 对话文字: "心情也放晴", 画面X: 238, 画面Y: 204, 起始帧: 1570, 停留帧数: 300, 缩放: 1, 尾巴方向: "bottom" as const, 指向: "right" as const, 连接样式: "圆圈" as const, 字号: 26, 形状: "cloud" as const, 宽度: 420, 高度: 0 }, bubble7: { 对话文字: "细节好多啊", 画面X: 871, 画面Y: 342, 起始帧: 2170, 停留帧数: 300, 缩放: 1, 尾巴方向: "bottom" as const, 指向: "left" as const, 连接样式: "尖角" as const, 字号: 26, 形状: "square" as const, 宽度: 420, 高度: 0 }, bubble8: { 对话文字: "画得真\n传神", 画面X: 196, 画面Y: 95, 起始帧: 2210, 停留帧数: 300, 缩放: 1, 尾巴方向: "bottom" as const, 指向: "right" as const, 连接样式: "圆圈" as const, 字号: 26, 形状: "double" as const, 宽度: 420, 高度: 0 }, bubble9: { 对话文字: "花朵在绽放", 画面X: 823, 画面Y: 58, 起始帧: 2690, 停留帧数: 290, 缩放: 1, 尾巴方向: "bottom" as const, 指向: "left" as const, 连接样式: "尖角" as const, 字号: 26, 形状: "capsule" as const, 宽度: 420, 高度: 0 }, bubble10: { 对话文字: "好治愈啊", 画面X: 250, 画面Y: 180, 起始帧: 2730, 停留帧数: 280, 缩放: 1, 尾巴方向: "bottom" as const, 指向: "right" as const, 连接样式: "圆圈" as const, 字号: 26, 形状: "cloud" as const, 宽度: 420, 高度: 0 } }} />
+      </Folder>
+      <Folder name="tuwen-fenceng">
+        <Composition id={图文分层配置.id} component={图文分层飞入} durationInFrames={图文分层配置.durationInFrames} fps={图文分层配置.fps} width={图文分层配置.width} height={图文分层配置.height} />
+      </Folder>
+
+      <Folder name="tongyong-donghua">
+        <Composition id={通用配置.id} component={通用演示} durationInFrames={通用配置.durationInFrames} fps={通用配置.fps} width={通用配置.width} height={通用配置.height} />
+        <Composition id={Bloomberg配置.id} component={Bloomberg卡片} durationInFrames={Bloomberg配置.durationInFrames} fps={Bloomberg配置.fps} width={Bloomberg配置.width} height={Bloomberg配置.height} />
+        <Composition id="3D聊天气泡-动画系统-通用动画" component={ChatFrame} durationInFrames={300} fps={60} width={1920} height={1080} />
+        <Composition id="调查场景-动画系统-通用动画" component={InvestigationScene} durationInFrames={600} fps={60} width={1920} height={1080} />
+        <Composition id="复古麦金塔-动画系统-通用动画" component={Macintosh} durationInFrames={300} fps={60} width={1920} height={1080} />
+        <Composition id="情绪蒙太奇-动画系统-通用动画" component={IntroMontageEmotional} durationInFrames={900} fps={60} width={1920} height={1080} />
+        <Composition id="知识蒙太奇-动画系统-通用动画" component={IntroMontageKnowledge} durationInFrames={900} fps={60} width={1920} height={1080} />
+        <Composition id="搜索场景-动画系统-通用动画" component={SearchScene} durationInFrames={300} fps={60} width={1920} height={1080} />
+        <Composition id="苹果变地球-动画系统-通用动画" component={AppleToEarth} durationInFrames={300} fps={60} width={1920} height={1080} />
+        <Composition id="火柴人跑步-动画系统-通用动画" component={StickmanAnimation} durationInFrames={300} fps={60} width={1920} height={1080} />
+        <Composition id="液态玻璃-动画系统-通用动画" component={LiquidGlassStudio} durationInFrames={300} fps={60} width={1920} height={1080} />
+        <Composition id="知识薄膜-动画系统-通用动画" component={KnowledgeMembrane} durationInFrames={300} fps={60} width={1920} height={1080} />
+        <Composition id="高级大学画廊-动画系统-通用动画" component={AdvancedUniversityGallery} durationInFrames={300} fps={60} width={1920} height={1080} />
+        <Composition id="手绘视频场景-动画系统-通用动画" component={VideoScribeScene} durationInFrames={300} fps={60} width={1920} height={1080} />
+        <Composition id="需求旅程-动画系统-通用动画" component={RequirementJourney} durationInFrames={240} fps={30} width={1920} height={1080} />
+        <Composition id="创业旅程-动画系统-通用动画" component={EntrepreneurJourneyScene} durationInFrames={480} fps={30} width={1920} height={1080} />
+        <Composition id="绘画场景-动画系统-通用动画" component={PaintingScene} durationInFrames={91} fps={30} width={1920} height={1080} />
+        <Composition id="建筑倒塌-动画系统-通用动画" component={BuildingCollapseScene} durationInFrames={300} fps={30} width={1920} height={1080} />
+        <Composition id="羽毛飘风-动画系统-通用动画" component={FeatherWindScene} durationInFrames={1020} fps={30} width={1920} height={1080} />
+        <Composition id="白板V4-动画系统-通用动画" component={WhiteboardV4} durationInFrames={1900} fps={30} width={1920} height={1080} />
+        <Composition id="API讲解-动画系统-通用动画" component={ApiExplainerScene} durationInFrames={215} fps={30} width={1920} height={1080} />
+        <Composition id="供应链演示-动画系统-通用动画" component={SupplyChainDemo} durationInFrames={3064} fps={30} width={1920} height={1080} />
+        <Composition id="供应链白板-动画系统-通用动画" component={SupplyChainWhiteboard} durationInFrames={824} fps={30} width={1920} height={1080} />
+      </Folder>
+      <Folder name="shuju-tubiao">
+        <Composition id="循环流程图-动画系统-数据图表" component={CycleFlowchart} durationInFrames={240} fps={60} width={1920} height={1080} />
+        <Composition id="3D折线图-动画系统-数据图表" component={ThreeDLineChart} durationInFrames={840} fps={60} width={1920} height={1080} />
+        <Composition id="线条生长空间-动画系统-数据图表" component={LineGrowthInSpace} durationInFrames={840} fps={60} width={1920} height={1080} />
+        <Composition id="霓虹折线-动画系统-数据图表" component={StockRibbonSpace} durationInFrames={840} fps={60} width={1920} height={1080} />
+        <Composition id="GDP知识-动画系统-数据图表" component={GdpKnowledge} durationInFrames={400} fps={30} width={1920} height={1080} />
+      </Folder>
+      <Folder name="kapian-chenlie">
+        <Composition id="全息桌面-动画系统-卡片陈列" component={HoloDashboard} durationInFrames={500} fps={60} width={1920} height={1080} />
+        <Composition id="莫兰迪网格-动画系统-卡片陈列" component={MorandiGrid} durationInFrames={210} fps={30} width={800} height={600} />
+        <Composition id="莫兰迪网格Pro-动画系统-卡片陈列" component={MorandiGridPro} durationInFrames={300} fps={30} width={1920} height={1080} />
+        <Composition id="电影感卡片-动画系统-卡片陈列" component={CinematicCard} durationInFrames={150} fps={30} width={1920} height={1080} />
+        <Composition id="电影感场景-动画系统-卡片陈列" component={CinematicScene} durationInFrames={150} fps={30} width={1920} height={1080} />
+        <Composition id="电影感场景Pro-动画系统-卡片陈列" component={CinematicScenePro} durationInFrames={240} fps={30} width={1920} height={1080} />
+        <Composition id="评论轮播-动画系统-卡片陈列" component={CommentCarousel} durationInFrames={300} fps={30} width={1920} height={1080} />
+        <Composition id="布洛芬对比-动画系统-卡片陈列" component={IbuprofenCompare} durationInFrames={150} fps={30} width={1920} height={1080} />
+        <Composition id="纪录片双场景-动画系统-卡片陈列" component={DocumentaryDualScene} durationInFrames={210} fps={30} width={1920} height={1080} />
+        <Composition id="纪录片叠加-动画系统-卡片陈列" component={DocumentaryOverlay} durationInFrames={120} fps={30} width={1920} height={1080} />
+        <Composition id="毛玻璃画廊-动画系统-卡片陈列" component={GlassmorphismGallery} durationInFrames={300} fps={30} width={1920} height={1080} />
+        <Composition id="日本半导体-动画系统-卡片陈列" component={JapanMainScene} durationInFrames={150} fps={30} width={1920} height={1080} />
+        <Composition id="玻璃工艺-动画系统-卡片陈列" component={GlassProcess} durationInFrames={150} fps={30} width={1920} height={1080} />
+        <Composition id="UI风格库-动画系统-卡片陈列" component={UIStyleHub} durationInFrames={300} fps={30} width={1920} height={1080} />
+        <Composition id="高级玻璃工作室-动画系统-卡片陈列" component={PremiumGlassStudio} durationInFrames={300} fps={30} width={1920} height={1080} />
+        <Composition id="科技卡片-动画系统-卡片陈列" component={TechCard} durationInFrames={300} fps={30} width={800} height={600} />
+      </Folder>
+      <Folder name="wenzi-dongxiao">
+        <Composition id="动态排版-动画系统-文字动效" component={KineticTypoScene} durationInFrames={300} fps={60} width={1920} height={1080} />
+        <Composition id="文本高亮-动画系统-文字动效" component={HighlightTextAnim} durationInFrames={120} fps={60} width={1920} height={1080} />
+        <Composition id="四角高亮-动画系统-文字动效" component={FourCornerHighlight} durationInFrames={640} fps={60} width={1920} height={1080} />
+        <Composition id="收入斜切入场-动画系统-文字动效" component={IncomeSlantedScene} durationInFrames={300} fps={60} width={1920} height={1080} />
+        <Composition id="现代斜切入场-动画系统-文字动效" component={ModernSlantedEntry} durationInFrames={300} fps={60} width={1920} height={1080} />
+        <Composition id="斜切入场-动画系统-文字动效" component={SlantedEntry} durationInFrames={300} fps={60} width={1920} height={1080} />
+        <Composition id="弹簧飞入引语-动画系统-文字动效" component={FlyingQuotesScene} durationInFrames={300} fps={60} width={1920} height={1080} />
+        <Composition id="弹簧飞入句子-动画系统-文字动效" component={FlyingSentences} durationInFrames={300} fps={60} width={1920} height={1080} />
+        <Composition id="3D堆叠标题-动画系统-文字动效" component={StackedTitle3D} durationInFrames={300} fps={60} width={1920} height={1080} />
+        <Composition id="网格演示-动画系统-文字动效" component={GridDemo} durationInFrames={300} fps={60} width={1920} height={1080} />
+      </Folder>
+      <Folder name="beijing-zhuanchang">
+        <Composition id="浮动胶片-动画系统-背景转场" component={FloatingFilmScene} durationInFrames={300} fps={60} width={1920} height={1080} />
+        <Composition id="垂直切片-动画系统-背景转场" component={VerticalSliceRemotion} durationInFrames={300} fps={60} width={1920} height={1080} />
+        <Composition id="胶片条转场-动画系统-背景转场" component={FilmStripTransition} durationInFrames={300} fps={60} width={1920} height={1080} />
+        <Composition id="霓虹网格背景-动画系统-背景转场" component={NeonGridBackground} durationInFrames={300} fps={60} width={1920} height={1080} />
+        <Composition id="粒子网络背景-动画系统-背景转场" component={ParticleNetworkBackground} durationInFrames={300} fps={60} width={1920} height={1080} />
+        <Composition id="档案灰尘背景-动画系统-背景转场" component={ArchiveDustBackground} durationInFrames={300} fps={60} width={1920} height={1080} />
+        <Composition id="透视网格-动画系统-背景转场" component={PerspectiveGrid} durationInFrames={300} fps={60} width={1920} height={1080} />
+        <Composition id="角对角转场-动画系统-背景转场" component={CornerToCornerTransition} durationInFrames={150} fps={30} width={1920} height={1080} />
+        <Composition id="新拟态画廊-动画系统-背景转场" component={NeumorphismGallery} durationInFrames={390} fps={30} width={1920} height={1080} />
+      </Folder>
+      <Folder name="ditu">
+        <Composition id="地图高亮场景-动画系统-地图" component={MapHighlightScene} durationInFrames={900} fps={60} width={1920} height={1080} />
+        <Composition id="地图城市高亮-动画系统-地图" component={MapHighlightCity} durationInFrames={1000} fps={60} width={1920} height={1080} />
+        <Composition id="世界地图城市高亮-动画系统-地图" component={WorldMapHighlightCity} durationInFrames={1500} fps={60} width={1920} height={1080} />
+        <Composition id="地图图表动画-动画系统-地图" component={MapChartAnimation} durationInFrames={1000} fps={60} width={1920} height={1080} />
+      </Folder>
+          <Folder name="offline-samples-50">
+        <Composition id="offline-animated-bar-chart" component={animated_bar_chart_Comp} durationInFrames={120} fps={30} width={1920} height={1080} />
+        <Composition id="offline-animated-line-chart" component={animated_line_chart_Comp} durationInFrames={120} fps={30} width={1920} height={1080} />
+        <Composition id="offline-backdrop" component={backdrop_Comp} durationInFrames={120} fps={30} width={1920} height={1080} />
+        <Composition id="offline-blur-out-up" component={blur_out_up_Comp} durationInFrames={120} fps={30} width={1920} height={1080} />
+        <Composition id="offline-bottom-up-letters" component={bottom_up_letters_Comp} durationInFrames={120} fps={30} width={1920} height={1080} />
+        <Composition id="offline-chat-to-preview-layout" component={chat_to_preview_layout_Comp} durationInFrames={120} fps={30} width={1920} height={1080} />
+        <Composition id="offline-chromatic-wave" component={chromatic_wave_Comp} durationInFrames={120} fps={30} width={1920} height={1080} />
+        <Composition id="offline-confetti" component={confetti_Comp} durationInFrames={120} fps={30} width={1920} height={1080} />
+        <Composition id="offline-ecosystem-constellation" component={ecosystem_constellation_Comp} durationInFrames={120} fps={30} width={1920} height={1080} />
+        <Composition id="offline-extrude-pop" component={extrude_pop_Comp} durationInFrames={120} fps={30} width={1920} height={1080} />
+        <Composition id="offline-fade-through" component={fade_through_Comp} durationInFrames={120} fps={30} width={1920} height={1080} />
+        <Composition id="offline-focus-blur-resolve" component={focus_blur_resolve_Comp} durationInFrames={120} fps={30} width={1920} height={1080} />
+        <Composition id="offline-glass-code-block" component={glass_code_block_Comp} durationInFrames={120} fps={30} width={1920} height={1080} />
+        <Composition id="offline-gooey-morph" component={gooey_morph_Comp} durationInFrames={120} fps={30} width={1920} height={1080} />
+        <Composition id="offline-infinite-bento-pan" component={infinite_bento_pan_Comp} durationInFrames={120} fps={30} width={1920} height={1080} />
+        <Composition id="offline-infinite-marquee" component={infinite_marquee_Comp} durationInFrames={120} fps={30} width={1920} height={1080} />
+        <Composition id="offline-inline-highlight" component={inline_highlight_Comp} durationInFrames={120} fps={30} width={1920} height={1080} />
+        <Composition id="offline-kinetic-center-build" component={kinetic_center_build_Comp} durationInFrames={120} fps={30} width={1920} height={1080} />
+        <Composition id="offline-kinetic-warp" component={kinetic_warp_Comp} durationInFrames={120} fps={30} width={1920} height={1080} />
+        <Composition id="offline-line-by-line-slide" component={line_by_line_slide_Comp} durationInFrames={120} fps={30} width={1920} height={1080} />
+        <Composition id="offline-live-code-compilation" component={live_code_compilation_Comp} durationInFrames={120} fps={30} width={1920} height={1080} />
+        <Composition id="offline-logo-enter" component={logo_enter_Comp} durationInFrames={120} fps={30} width={1920} height={1080} />
+        <Composition id="offline-marker-highlight" component={marker_highlight_Comp} durationInFrames={120} fps={30} width={1920} height={1080} />
+        <Composition id="offline-mask-reveal-up" component={mask_reveal_up_Comp} durationInFrames={120} fps={30} width={1920} height={1080} />
+        <Composition id="offline-matrix-decode" component={matrix_decode_Comp} durationInFrames={120} fps={30} width={1920} height={1080} />
+        <Composition id="offline-micro-scale-fade" component={micro_scale_fade_Comp} durationInFrames={120} fps={30} width={1920} height={1080} />
+        <Composition id="offline-per-character-rise" component={per_character_rise_Comp} durationInFrames={120} fps={30} width={1920} height={1080} />
+        <Composition id="offline-perspective-marquee" component={perspective_marquee_Comp} durationInFrames={120} fps={30} width={1920} height={1080} />
+        <Composition id="offline-perspective-squeeze" component={perspective_squeeze_Comp} durationInFrames={120} fps={30} width={1920} height={1080} />
+        <Composition id="offline-per-word-crossfade" component={per_word_crossfade_Comp} durationInFrames={120} fps={30} width={1920} height={1080} />
+        <Composition id="offline-rgb-glitch-text" component={rgb_glitch_text_Comp} durationInFrames={120} fps={30} width={1920} height={1080} />
+        <Composition id="offline-scale-down-fade" component={scale_down_fade_Comp} durationInFrames={120} fps={30} width={1920} height={1080} />
+        <Composition id="offline-shader-caustics" component={shader_caustics_Comp} durationInFrames={120} fps={30} width={1920} height={1080} />
+        <Composition id="offline-shader-strata" component={shader_strata_Comp} durationInFrames={120} fps={30} width={1920} height={1080} />
+        <Composition id="offline-shader-weave" component={shader_weave_Comp} durationInFrames={120} fps={30} width={1920} height={1080} />
+        <Composition id="offline-shared-axis-y" component={shared_axis_y_Comp} durationInFrames={120} fps={30} width={1920} height={1080} />
+        <Composition id="offline-shared-axis-z" component={shared_axis_z_Comp} durationInFrames={120} fps={30} width={1920} height={1080} />
+        <Composition id="offline-shimmer-sweep" component={shimmer_sweep_Comp} durationInFrames={120} fps={30} width={1920} height={1080} />
+        <Composition id="offline-short-slide-down" component={short_slide_down_Comp} durationInFrames={120} fps={30} width={1920} height={1080} />
+        <Composition id="offline-short-slide-right" component={short_slide_right_Comp} durationInFrames={120} fps={30} width={1920} height={1080} />
+        <Composition id="offline-simulated-cursor" component={simulated_cursor_Comp} durationInFrames={120} fps={30} width={1920} height={1080} />
+        <Composition id="offline-slot-machine-roll" component={slot_machine_roll_Comp} durationInFrames={120} fps={30} width={1920} height={1080} />
+        <Composition id="offline-soft-blur-in" component={soft_blur_in_Comp} durationInFrames={120} fps={30} width={1920} height={1080} />
+        <Composition id="offline-spring-scale-in" component={spring_scale_in_Comp} durationInFrames={120} fps={30} width={1920} height={1080} />
+        <Composition id="offline-staggered-fade-up" component={staggered_fade_up_Comp} durationInFrames={120} fps={30} width={1920} height={1080} />
+        <Composition id="offline-strikethrough-replace" component={strikethrough_replace_Comp} durationInFrames={120} fps={30} width={1920} height={1080} />
+        <Composition id="offline-terminal-simulator" component={terminal_simulator_Comp} durationInFrames={120} fps={30} width={1920} height={1080} />
+        <Composition id="offline-top-down-letters" component={top_down_letters_Comp} durationInFrames={120} fps={30} width={1920} height={1080} />
+        <Composition id="offline-tracking-in" component={tracking_in_Comp} durationInFrames={120} fps={30} width={1920} height={1080} />
+        <Composition id="offline-volumetric-rays" component={volumetric_rays_Comp} durationInFrames={120} fps={30} width={1920} height={1080} />
+
+      </Folder>
+    </>
+  );
+};
+
+
+
+
+
+
+
+

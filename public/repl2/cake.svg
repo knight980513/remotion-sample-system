@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="1500" viewBox="0 0 900 1500">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#3a0d14"/>
+      <stop offset="55%" stop-color="#6e1520"/>
+      <stop offset="100%" stop-color="#2a080e"/>
+    </linearGradient>
+    <radialGradient id="bok" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="rgba(255,170,140,0.5)"/>
+      <stop offset="100%" stop-color="rgba(255,170,140,0)"/>
+    </radialGradient>
+    <radialGradient id="flame" cx="50%" cy="65%" r="60%">
+      <stop offset="0%" stop-color="#fff8d8"/>
+      <stop offset="45%" stop-color="#ffd45e"/>
+      <stop offset="100%" stop-color="#ff8a2a"/>
+    </radialGradient>
+    <linearGradient id="cake" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#5a3220"/>
+      <stop offset="100%" stop-color="#38200f"/>
+    </linearGradient>
+  </defs>
+  <rect width="900" height="1500" fill="url(#bg)"/>
+  <circle cx="150" cy="220" r="90" fill="url(#bok)"/>
+  <circle cx="760" cy="380" r="120" fill="url(#bok)"/>
+  <circle cx="640" cy="140" r="60" fill="url(#bok)"/>
+  <rect x="0" y="1150" width="900" height="350" fill="#1c0a10"/>
+  <rect x="120" y="1020" width="660" height="170" rx="26" fill="url(#cake)"/>
+  <path d="M 120 1046 Q 170 1100 220 1046 Q 270 1104 320 1046 Q 370 1098 420 1046 Q 470 1102 520 1046 Q 570 1100 620 1046 Q 670 1098 720 1046 Q 760 1092 780 1052 L 780 1020 L 120 1020 Z" fill="#e8d9b8"/>
+  <g>
+    <rect x="205" y="800" width="22" height="230" rx="8" fill="#f2e6c8"/>
+    <rect x="335" y="770" width="22" height="260" rx="8" fill="#f2e6c8"/>
+    <rect x="465" y="790" width="22" height="240" rx="8" fill="#f2e6c8"/>
+    <rect x="595" y="765" width="22" height="265" rx="8" fill="#f2e6c8"/>
+    <rect x="700" y="805" width="22" height="225" rx="8" fill="#f2e6c8"/>
+  </g>
+  <g>
+    <ellipse cx="216" cy="760" rx="26" ry="44" fill="url(#flame)"/>
+    <ellipse cx="346" cy="728" rx="28" ry="48" fill="url(#flame)"/>
+    <ellipse cx="476" cy="748" rx="27" ry="46" fill="url(#flame)"/>
+    <ellipse cx="606" cy="722" rx="29" ry="50" fill="url(#flame)"/>
+    <ellipse cx="711" cy="764" rx="26" ry="44" fill="url(#flame)"/>
+  </g>
+  <g fill="rgba(255,200,120,0.16)">
+    <circle cx="216" cy="760" r="70"/>
+    <circle cx="346" cy="728" r="76"/>
+    <circle cx="476" cy="748" r="72"/>
+    <circle cx="606" cy="722" r="78"/>
+    <circle cx="711" cy="764" r="68"/>
+  </g>
+</svg>
