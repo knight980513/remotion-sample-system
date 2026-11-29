@@ -27,8 +27,9 @@ import { EXTRA_IMAGE, EXTRA_W, EXTRA_H, EXTRA_PATHS } from './附加数据';
  *      两图同框用包围盒算 MONT_BOTH_S，保证元素不会缩得过小。
  * 2. 注释区（第10幕日食 2:15 起）：删除所有音效，只保留注释视频原声。
  * 3. 情绪推近/拉远：从“绘制最后 30 帧”就开始，和停留段连续，不在画完后才突然推。
- * 4. 镜头运动：只做平移、推拉、焦点变化，背景纸保持连续平面。
- *    不旋转、不做整屏 perspective（那会把背景变成一张倾斜卡片，已废弃）。
+ * 4. 镜头运动 + 整纸小角度侧倾：只做平移、推拉、焦点变化，并在侧移/蒙太奇时让
+ *    整张纸（纸纹+画稿+路线点）一起做 4–11° 的 rotateX/rotateY。
+ *    纸面远大于屏幕，倾斜时四角仍是同一张纸，不会出现卡片边缘或背景分层。
  * 5. 快闪 burst：按旁白语速（字/秒）挑出最密的 6 幕，把这些幕中段的笔画
  *    压进 8–9 帧内画完，形成明显“唰”一下的快闪，其余保持匀速。
  */
@@ -437,6 +438,47 @@ function cameraOf(st: Stage): Cam {
   return { cx: sd.focusX, cy: sd.focusY, s: sd.fitScale, rack: 1 };
 }
 
+/* 整张纸的侧倾（不是叠卡片）：
+ * - 纸纹、画稿、路线点都在同一个 wrapper 里，一起 rotateX/rotateY；
+ * - SVG 保持默认裁剪，wrapper 按角度放大到最多 1.12×，
+ *   倾斜时四角仍是同一张纸，不会出现卡片边缘或背景分层；
+ * - 角度保持小：转场 4°、蒙太奇 7°、注释区侧移最大 11°。 */
+function tiltOf(st: Stage): { x: number; y: number } {
+  const sd = PREPARED[st.si];
+  const qOf = (dur: number) => clamp(st.local / Math.max(1, dur), 0, 1);
+  if (st.phase === 'pan') {
+    const q = qOf(sd.panFrames);
+    return st.si === MONT.si
+      ? { x: 1.8 * Math.sin(Math.PI * q), y: 5 * Math.sin(Math.PI * q) }
+      : { x: 1.2 * Math.sin(Math.PI * q), y: 4 * Math.sin(Math.PI * q) };
+  }
+  if (st.phase === 'mDrawAB') {
+    const q = qOf(MONT.drawAB);
+    return { x: 1.8 * Math.sin(Math.PI * q), y: 7 * Math.sin(2 * Math.PI * q) };
+  }
+  if (st.phase === 'mPull') {
+    const q = qOf(MONT.pull);
+    return { x: 1.2 * Math.sin(Math.PI * q), y: 5 * Math.sin(Math.PI * q) };
+  }
+  if (st.phase === 'lift') {
+    const q = qOf(ANNOT.lift);
+    return { x: 2.2 * Math.sin(Math.PI * q), y: 8 * Math.sin(Math.PI * q) };
+  }
+  if (st.phase === 'sidestep') {
+    const q = qOf(ANNOT.sidestep);
+    return { x: 3.0 * Math.sin(Math.PI * q), y: 11 * Math.sin(Math.PI * q) };
+  }
+  if (st.phase === 'focus') {
+    const q = qOf(ANNOT.focus);
+    return { x: 1.8 * Math.sin(Math.PI * q), y: 6 * Math.sin(Math.PI * q) };
+  }
+  if (st.phase === 'return') {
+    const q = qOf(ANNOT.ret);
+    return { x: 1.8 * Math.sin(Math.PI * q), y: 6 * Math.sin(Math.PI * q) };
+  }
+  return { x: 0, y: 0 };
+}
+
 /* ── 字幕 ───────────────────────────────────────── */
 function subtitleLines(text: string): string[] {
   const chars = Array.from(text);
@@ -493,10 +535,14 @@ export const 路线镜头场景: React.FC = () => {
   }, [st, sd]);
 
   const worldTransform = `translate(${960 - cam.cx * cam.s * vs}, ${410 - cam.cy * cam.s * vs}) scale(${cam.s * vs})`;
-  // 镜头层：只做平移/推拉，绝不再旋转或透视整张画面。
-  // 背景纸是一整张连续平面，相机在上面移动；不能把画面变成一张会倾斜的卡片。
+  // 整张无限纸一起侧倾：不是卡片，纸纹/画稿/路线点全在这个 wrapper 里。
+  // SVG 的 overflow:visible + 远大于屏幕的纸面矩形，保证倾斜时四角仍是纸。
+  const tilt = tiltOf(st);
+  const tiltMag = Math.min(1, (Math.abs(tilt.x) + Math.abs(tilt.y)) / 9);
   const wrapperStyle: React.CSSProperties = {
     position: 'absolute', inset: 0,
+    transformOrigin: '50% 50%',
+    transform: `perspective(1800px) rotateX(${tilt.x}deg) rotateY(${tilt.y}deg) scale(${1 + 0.12 * tiltMag})`,
   };
 
   // ── 蒙太奇 A/B 并行绘制（本轮核心修正）
@@ -552,7 +598,8 @@ export const 路线镜头场景: React.FC = () => {
   return (
     <AbsoluteFill style={{ backgroundColor: '#F2E6C6', overflow: 'hidden' }}>
       <div style={wrapperStyle}>
-        <svg viewBox="0 0 1920 1080" width={1920} height={1080} style={{ position: 'absolute' }}>
+        <svg viewBox="0 0 1920 1080" width={1920} height={1080}
+          style={{ position: 'absolute' }}>
           <defs>
             {/* 纸纹也放进世界坐标：镜头平移/推拉时，纸张颗粒和画稿一起动、一起缩放，
                 不再是一个固定在屏幕上的背景层。 */}
@@ -854,6 +901,8 @@ export const 路线镜头场景: React.FC = () => {
           mReveal: '蒙太奇·双图显影', mHold: '蒙太奇·同框停留',
         };
         badges.push(`阶段：${phaseName[st.phase] || st.phase}`);
+        const tiltNow = Math.hypot(tilt.x, tilt.y);
+        if (tiltNow > 0.4) badges.push(`整纸侧倾 ${tiltNow.toFixed(1)}°`);
         if (st.phase === 'pan' || st.phase === 'montage' || st.phase === 'return') {
           badges.push(`速度坡 / 焦点转移 / 景深假象`);
         }
@@ -861,10 +910,10 @@ export const 路线镜头场景: React.FC = () => {
           badges.push(st.phase === 'mDrawAB' ? '两图并行绘制（A/B 同时）' : '双图蒙太奇同框');
           if (st.phase === 'mDrawAB') badges.push('镜头左右 2 次（A→B→A）');
         }
-        if (st.phase === 'lift') badges.push('镜头拉远（纸面连续，不旋转）');
-        if (st.phase === 'sidestep') badges.push('镜头侧移（纸面连续，不旋转）');
-        if (st.phase === 'focus') badges.push('镜头推近 1.15×');
-        if (st.phase === 'return') badges.push('镜头返回主线');
+        if (st.phase === 'lift') badges.push('镜头拉远 + 整纸侧倾');
+        if (st.phase === 'sidestep') badges.push('镜头侧移 + 整纸侧倾');
+        if (st.phase === 'focus') badges.push('镜头推近 + 整纸回正');
+        if (st.phase === 'return') badges.push('镜头返回 + 整纸回正');
         if (st.phase === 'draw' && sd.burst
           && st.local >= sd.drawFrames * 0.30 && st.local <= sd.drawFrames * 0.50) {
           badges.push('快闪 burst（中段 9 帧）');
