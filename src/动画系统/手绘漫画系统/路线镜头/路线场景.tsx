@@ -83,6 +83,9 @@ const isMontPhase = (p: Phase) => (MONT_PHASES as string[]).includes(p);
  * 形成“唰”一下画完一组细节的效果，和旁白节奏对齐。
  * 实现：把第 34%–52% 的笔画压进 9 帧以内，头尾仍按比例匀速。 */
 const BURST_SCENES = new Set<number>([1, 6, 10, 13, 16, 17]);
+/* 镜头追笔尖：挑笔画最少的一幕（第15幕，12 条笔画，1000×1000）。
+ * 只在绘制段启用：镜头贴近笔尖走，画完后自动拉回整幕，不影响后续停留/显影。 */
+const PEN_FOLLOW_SCENES = new Set<number>([15]);
 const BURST_FRAMES = 9;
 
 function assignStrokeWindows(strokes: Stroke[], drawFrames: number, burst: boolean) {
@@ -241,6 +244,17 @@ const ROUTE_DOTS = (() => {
   }
   return out;
 })();
+
+/* 笔尖的世界坐标：与组件里绘制笔的逻辑一致，供“镜头追笔尖”使用。 */
+function penWorldAt(sd: Prepared, f: number): Pt {
+  const first = sd.strokes[0];
+  const last = sd.strokes[sd.strokes.length - 1];
+  let active = sd.strokes.find((s) => f >= s.window!.start && f < s.window!.end);
+  if (!active) active = f < first.window!.start ? first : last;
+  const w = active.window!;
+  const p = active.props.getPointAtLength(active.len * clamp((f - w.start) / Math.max(1, w.end - w.start), 0, 1));
+  return { x: p.x + sd.focusX - sd.contentW / 2, y: p.y + sd.focusY - sd.contentH / 2 };
+}
 
 function getStage(frame: number): Stage {
   let cursor = 0;
@@ -429,8 +443,28 @@ function cameraOf(st: Stage): Cam {
   if (st.phase === 'draw') {
     // 绘制最后 30 帧开始推近/拉远（见 emotionScale 注释）
     const elapsed = st.local - (sd.drawFrames - PUSH_LEAD);
-    const s = emotionScale(st.si, sd.fitScale, elapsed, PUSH_LEAD + HOLD_FRAMES);
-    return { cx: sd.focusX, cy: sd.focusY, s, rack: 1 };
+    const sNormal = emotionScale(st.si, sd.fitScale, elapsed, PUSH_LEAD + HOLD_FRAMES);
+    if (PEN_FOLLOW_SCENES.has(st.si + 1)) {
+      // 镜头追笔尖：开画 24 帧从整幕推近到笔尖，收笔前 30 帧再拉回整幕。
+      const entry = 24, exit = 30;
+      const raw = clamp(Math.min(st.local / entry, (sd.drawFrames - st.local) / exit), 0, 1);
+      const follow = raw * raw * (3 - 2 * raw);
+      // 对笔尖做 0/3/6/10 帧的加权平均：镜头比笔慢半拍，转折不会硬甩。
+      let px = 0, py = 0, tw = 0;
+      [[0, 0.45], [3, 0.28], [6, 0.17], [10, 0.10]].forEach(([lag, w]) => {
+        const p = penWorldAt(sd, st.local - lag);
+        px += p.x * w; py += p.y * w; tw += w;
+      });
+      px /= tw; py /= tw;
+      const close = clamp(sd.fitScale * 2.0, 0.78, 1.3);
+      return {
+        cx: sd.focusX + (px - sd.focusX) * follow,
+        cy: sd.focusY + (py - sd.focusY) * follow,
+        s: sd.fitScale + (close - sd.fitScale) * follow,
+        rack: 1,
+      };
+    }
+    return { cx: sd.focusX, cy: sd.focusY, s: sNormal, rack: 1 };
   }
   if (st.phase === 'hold') {
     const s = emotionScale(st.si, sd.fitScale, PUSH_LEAD + st.local, PUSH_LEAD + HOLD_FRAMES);
@@ -942,6 +976,7 @@ export const 路线镜头场景: React.FC = () => {
         if (st.phase === 'sidestep') badges.push('镜头侧移 + 整纸侧倾');
         if (st.phase === 'focus') badges.push('镜头推近 + 整纸回正');
         if (st.phase === 'return') badges.push('镜头返回 + 整纸回正');
+        if (st.phase === 'draw' && PEN_FOLLOW_SCENES.has(st.si + 1)) badges.push('镜头追笔尖');
         if (st.phase === 'draw' && sd.burst
           && st.local >= sd.drawFrames * 0.30 && st.local <= sd.drawFrames * 0.50) {
           badges.push('快闪 burst（中段 9 帧）');
