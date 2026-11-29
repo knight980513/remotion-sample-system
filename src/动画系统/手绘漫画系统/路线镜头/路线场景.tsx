@@ -179,7 +179,10 @@ const PREPARED: Prepared[] = (() => {
 
 const DATA_END = PREPARED[PREPARED.length - 1].startFrame
   + PREPARED[PREPARED.length - 1].drawFrames + FREEZE + HOLD_FRAMES;
-export const TOTAL_FRAMES = DATA_END + FINAL_ZOOM + END_REVEAL + END_HOLD;
+export const COMP_FPS = 60;
+const BASE_FPS = 30;
+const TS = COMP_FPS / BASE_FPS; // 所有原有帧数按 30fps 设计，60fps 输出时统一 ×2
+export const TOTAL_FRAMES = (DATA_END + FINAL_ZOOM + END_REVEAL + END_HOLD) * TS;
 
 const FINAL_BOX = (() => {
   let a = Infinity, b = -Infinity, c = Infinity, d = -Infinity;
@@ -191,30 +194,28 @@ const FINAL_BOX = (() => {
 })();
 const FINAL_SCALE = Math.min(1920 / (FINAL_BOX.w * 1.15), 1080 / (FINAL_BOX.h * 1.15));
 
-/* ── 蒙太奇 B 图的摆放与取景（本轮重做） ─────────────
- * 之前 B 图放在 A 右侧 contentW*1.05 处，镜头又统一乘 0.55，元素被缩得很小。
- * 现在按包围盒重新算：
- * - B 紧贴 A 右侧，留 180 世界单位的呼吸位；
- * - 单看 A 用 MONT_A_S（A 高占屏 86%），单看 B 用 MONT_B_S（B 高占屏 82%）；
- * - 两图同框用 MONT_BOTH_S（包围盒占屏 92%），保证两张都还看得清。 */
+/* ── 蒙太奇 B 图的摆放与取景（本轮修正） ─────────────
+ * 之前 B 放在 A 右侧 +1448，正好落在第9幕的位置上，所以第9幕会看到这张照片。
+ * 现在改到 A 左侧 900，这个位置离其余 23 幕的矩形都有余量；
+ * B 缩到 0.78×（780 世界单位），右边缘停在 A 的空白边距里，不压到 A 的电线杆。
+ * 单看 A 用 MONT_A_S，单看 B 用 MONT_B_S，同框用包围盒算 MONT_BOTH_S。 */
 const A4 = PREPARED[MONT.si];
-const MONT_GAP = 180;
-const EXTRA_POS = {
-  x: A4.focusX + A4.contentW / 2 + MONT_GAP + EXTRA_W / 2,
-  y: A4.focusY + A4.contentH * 0.08,
-};
+const EXTRA_SCALE = 0.78;
+const B_W = EXTRA_W * EXTRA_SCALE;
+const B_H = EXTRA_H * EXTRA_SCALE;
+const EXTRA_POS = { x: A4.focusX - 900, y: A4.focusY };
 const MONT_BOX = (() => {
   const ax0 = A4.focusX - A4.contentW / 2, ax1 = A4.focusX + A4.contentW / 2;
   const ay0 = A4.focusY - A4.contentH / 2, ay1 = A4.focusY + A4.contentH / 2;
-  const bx0 = EXTRA_POS.x - EXTRA_W / 2, bx1 = EXTRA_POS.x + EXTRA_W / 2;
-  const by0 = EXTRA_POS.y - EXTRA_H / 2, by1 = EXTRA_POS.y + EXTRA_H / 2;
+  const bx0 = EXTRA_POS.x - B_W / 2, bx1 = EXTRA_POS.x + B_W / 2;
+  const by0 = EXTRA_POS.y - B_H / 2, by1 = EXTRA_POS.y + B_H / 2;
   const x0 = Math.min(ax0, bx0), x1 = Math.max(ax1, bx1);
   const y0 = Math.min(ay0, by0), y1 = Math.max(ay1, by1);
   return { cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, w: x1 - x0, h: y1 - y0 };
 })();
 const MONT_BOTH_S = Math.min((1920 * 0.92) / MONT_BOX.w, (1080 * 0.92) / MONT_BOX.h);
 const MONT_A_S = Math.min((1920 * 0.9) / A4.contentW, (1080 * 0.86) / A4.contentH);
-const MONT_B_S = Math.min((1920 * 0.9) / EXTRA_W, (1080 * 0.82) / EXTRA_H);
+const MONT_B_S = Math.min((1920 * 0.9) / B_W, (1080 * 0.82) / B_H);
 
 // 绘制进度 → 笔尖位置（A/B 并行绘制时各用一支笔）
 function penOnStrokes(strokes: Stroke[], progress: number) {
@@ -511,7 +512,10 @@ const SOUNDS: { scene: number; src: string; vol: number; len: number }[] = [
 
 /* ── 组件 ───────────────────────────────────────── */
 export const 路线镜头场景: React.FC = () => {
-  const frame = useCurrentFrame();
+  const rawFrame = useCurrentFrame();
+  // 内部所有时间轴仍按 30fps 设计；60fps 输出时把当前帧换算回 30fps 时间，
+  // 这样相机、画笔、相位边界都在半帧上插值，画面更顺，但每个动作的秒数不变。
+  const frame = rawFrame / TS;
   const st = useMemo(() => getStage(frame), [frame]);
   const sd = PREPARED[st.si];
   const cam = useMemo(() => cameraOf(st), [st]);
@@ -558,7 +562,7 @@ export const 路线镜头场景: React.FC = () => {
   const penB = useMemo(() => {
     if (st.phase !== 'mDrawAB') return null;
     const p = penOnStrokes(EXTRA_STROKES, montBProgress);
-    return p ? { x: p.x + EXTRA_POS.x - EXTRA_W / 2, y: p.y + EXTRA_POS.y - EXTRA_H / 2 } : null;
+    return p ? { x: p.x * EXTRA_SCALE + EXTRA_POS.x - B_W / 2, y: p.y * EXTRA_SCALE + EXTRA_POS.y - B_H / 2 } : null;
   }, [st.phase, montBProgress]);
 
   const currentPenPt = route
@@ -735,7 +739,7 @@ export const 路线镜头场景: React.FC = () => {
             const n = EXTRA_STROKES.length;
             return (
               <g opacity={groupOp} transform={worldTransform}>
-                <g opacity={1 - imgOp} transform={`translate(${EXTRA_POS.x - EXTRA_W / 2}, ${EXTRA_POS.y - EXTRA_H / 2})`}>
+                <g opacity={1 - imgOp} transform={`translate(${EXTRA_POS.x - B_W / 2}, ${EXTRA_POS.y - B_H / 2}) scale(${EXTRA_SCALE})`}>
                   {EXTRA_STROKES.map((sk, idx) => {
                     const p = clamp(shownProg * n - idx, 0, 1);
                     return (
@@ -747,35 +751,16 @@ export const 路线镜头场景: React.FC = () => {
                     );
                   })}
                 </g>
-                <g opacity={imgOp} transform={`translate(${EXTRA_POS.x - EXTRA_W / 2}, ${EXTRA_POS.y - EXTRA_H / 2})`}>
+                <g opacity={imgOp} transform={`translate(${EXTRA_POS.x - B_W / 2}, ${EXTRA_POS.y - B_H / 2}) scale(${EXTRA_SCALE})`}>
                   <image href={staticFile(EXTRA_IMAGE)} x={0} y={0} width={EXTRA_W} height={EXTRA_H}
-                    preserveAspectRatio="none" />
+                    preserveAspectRatio="none" style={{ mixBlendMode: 'multiply' }} />
                 </g>
               </g>
             );
           })()}
 
-          {/* 注释区定位虚线框：只在拉远/侧移/聚焦时淡淡出现，给镜头一个“目的地”，
-              聚焦完成后淡出，再由手绘笔正式画实体边框（用户要求边框必须由笔画出） */}
-          {annotPt && (st.phase === 'lift' || st.phase === 'sidestep' || st.phase === 'focus') && (() => {
-            const fade = st.phase === 'focus' ? 1 - clamp(st.local / ANNOT.focus, 0, 1) : 1;
-            // 拉远前半段先不显示，避免大倍率下虚线框被屏幕切掉一大块
-            const guideIn = st.phase === 'lift'
-              ? clamp((st.local / ANNOT.lift - 0.55) / 0.45, 0, 1) : 1;
-            const lx = annotPt.x - VIDEO_W / 2, ty = annotPt.y - VIDEO_H / 2;
-            return (
-              <g transform={worldTransform} opacity={0.5 * fade * guideIn}>
-                <rect x={lx} y={ty} width={VIDEO_W} height={VIDEO_H} fill="none"
-                  stroke={INK} strokeWidth={5} strokeDasharray="24 22" />
-                {[[lx, ty], [lx + VIDEO_W, ty], [lx, ty + VIDEO_H], [lx + VIDEO_W, ty + VIDEO_H]].map(([x, y], i) => (
-                  <g key={i}>
-                    <line x1={x - 40} y1={y} x2={x + 40} y2={y} stroke={INK} strokeWidth={6} />
-                    <line x1={x} y1={y - 40} x2={x} y2={y + 40} stroke={INK} strokeWidth={6} />
-                  </g>
-                ))}
-              </g>
-            );
-          })()}
+          {/* 注意：注释区不预置虚线框/四角十字。
+              相框只在 hand-drawn pen 真正开始画边框时才出现（见下方 border 阶段）。 */}
 
           {/* 注释区边框：笔画出 */}
           {annotPt && (st.phase === 'border' || st.phase === 'video') && (
@@ -800,7 +785,7 @@ export const 路线镜头场景: React.FC = () => {
             去取时间（第 3600+ 帧早就超过 9 秒），表现为不动/黑屏。
             用户要求：2:15 注释区除视频原声外，删除所有音效，所以这里不静音。 */}
         {annotPt && st.phase === 'video' && (
-          <Sequence from={frame - st.local} durationInFrames={ANNOT.video} layout="none">
+          <Sequence from={(frame - st.local) * TS} durationInFrames={ANNOT.video * TS} layout="none">
             <div style={{
               position: 'absolute',
               // 内缩 14 个世界单位：让手绘边框留在视频外侧，不被视频盖住
@@ -950,7 +935,7 @@ export const 路线镜头场景: React.FC = () => {
           用户要求：注释区（第10幕 2:15 起）除视频原声外，其他音频全部删除。
           因此这里在注释阶段整段静音，且原先的转场 whoosh 已移除。 */}
       {!inAnnotSection && SOUNDS.filter((s) => s.scene === st.si + 1).map((s) => (
-        <Sequence key={s.src} from={sd.startFrame} durationInFrames={s.len} layout="none">
+        <Sequence key={s.src} from={sd.startFrame * TS} durationInFrames={s.len * TS} layout="none">
           <Audio src={staticFile(s.src)} volume={s.vol} />
         </Sequence>
       ))}

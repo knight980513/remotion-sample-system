@@ -1,4 +1,4 @@
-﻿import { Composition, Folder } from "remotion";
+import { Composition, Folder } from "remotion";
 
 // 少量组件带必填 props（缺省值由 defaultProps 提供），这里统一放宽为 Composition 可接受的组件类型
 const asComp = (c: unknown) => c as React.ComponentType<Record<string, unknown>>;
@@ -172,7 +172,7 @@ import { ThreeDrivers as GdpKnowledge } from "./动画系统/数据图表/GDP知
 import { RequirementJourney } from "./动画系统/通用动画/需求旅程/需求旅程";
 import { EntrepreneurJourneyScene, TOTAL_FRAMES as 创业旅程总帧数 } from "./动画系统/通用动画/创业旅程/创业旅程场景";
 import { 无限平面场景, TOTAL_FRAMES as 无限平面总帧数 } from "./动画系统/手绘漫画系统/无限平面手绘/无限平面场景";
-import { 路线镜头场景, TOTAL_FRAMES as 路线镜头总帧数 } from "./动画系统/手绘漫画系统/路线镜头/路线场景";
+import { 路线镜头场景, TOTAL_FRAMES as 路线镜头总帧数, COMP_FPS as 路线镜头FPS } from "./动画系统/手绘漫画系统/路线镜头/路线场景";
 import 自我介绍, { 视频配置 as 自我介绍配置 } from "./动画系统/通用动画/自我介绍/自我介绍";
 import { PaintingScene } from "./动画系统/通用动画/绘画场景/绘画场景";
 import { BuildingCollapseScene } from "./动画系统/通用动画/建筑倒塌/建筑倒塌场景";
@@ -204,7 +204,7 @@ export const RemotionRoot = () => {
       
         <Composition id="创业旅程-动画系统-通用动画" component={EntrepreneurJourneyScene} durationInFrames={创业旅程总帧数} fps={30} width={1920} height={1080} />
         <Composition id="无限平面手绘-动画系统-通用动画" component={无限平面场景} durationInFrames={无限平面总帧数} fps={30} width={1920} height={1080} />
-        <Composition id="路线镜头手绘-动画系统-手绘漫画系统" component={路线镜头场景} durationInFrames={路线镜头总帧数} fps={30} width={1920} height={1080} />
+        <Composition id="路线镜头手绘-动画系统-手绘漫画系统" component={路线镜头场景} durationInFrames={路线镜头总帧数} fps={路线镜头FPS} width={1920} height={1080} />
         <Composition id="绘画场景-动画系统-通用动画" component={PaintingScene} durationInFrames={91} fps={30} width={1920} height={1080} />
         <Composition id="建筑倒塌-动画系统-通用动画" component={BuildingCollapseScene} durationInFrames={300} fps={30} width={1920} height={1080} />
         <Composition id="羽毛飘风-动画系统-通用动画" component={FeatherWindScene} durationInFrames={1020} fps={30} width={1920} height={1080} />
