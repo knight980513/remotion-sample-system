@@ -20,7 +20,7 @@ import { EXTRA_IMAGE, EXTRA_W, EXTRA_H, EXTRA_PATHS } from './附加数据';
  * ── 本轮（2026-11-29 第七轮）设计说明，全部在代码内注释 ─────────────
  * 1. 第四幕蒙太奇改为【两张图并行绘制】：
  *    - mDrawAB 阶段：A（第04幕）与 B（附加图/lineart 31）同时从空白开始画。
- *    - 镜头用余弦往返（w=0.5-0.5cos(4πq)）在 A、B 之间左右移动，
+ *    - 镜头用余弦往返（w=0.5-0.5cos(6πq)）在 A、B 之间左右移动三趟，
  *      首尾速度都为 0，所以不会出现“跳一下”或原地停顿。
  *    - A、B 各自有手绘笔；两张图的显影在 mReveal 同时发生，不再串行。
  *    - 单张取景倍率按内容尺寸重新算（MONT_A_S / MONT_B_S），不再统一乘 0.55；
@@ -377,7 +377,7 @@ function cameraOf(st: Stage): Cam {
         cx: A4.focusX + (EXTRA_POS.x - A4.focusX) * w,
         cy: A4.focusY + (EXTRA_POS.y - A4.focusY) * w + arcY,
         s: sd.fitScale + (target - sd.fitScale) * ee,
-        // 倾斜跟着横移速度走（w 的导数 ∝ sin(4πq)），在端点自然归零
+        // 倾斜跟着横移速度走（w 的导数 ∝ sin(6πq)），在端点自然归零
         tiltY: 9 * Math.sin(q * Math.PI * 2 * cycles),
         tiltX: 3 * Math.sin(Math.PI * q),
         rack: 1,
