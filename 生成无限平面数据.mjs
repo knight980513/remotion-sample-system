@@ -100,7 +100,7 @@ const MIN_FRAMES = 40;  // 单幕绘制帧数下限，避免一闪而过
 // 本次实现：三档变速幕、橘色点睛幕、幕间随机转场时长
 const TIERED = new Set([9, 11, 17, 19, 23]);
 const ACCENT = new Set([11, 15, 17, 19, 22]);
-const PAN_CHOICES = [26, 30, 34, 38];
+const PAN_CHOICES = [21, 24, 27, 30, 33]; // 0.7–1.1 秒（用户要求转场更快）
 // 停留 = 笔消失空档 3 帧 + 图片淡入 30 帧 + 图片出现后静止 30 帧（1 秒）
 const HOLD = 63, PAN = 60, FINAL_ZOOM = 65; // 结尾全景拉远 65 帧
 

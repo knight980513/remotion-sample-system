@@ -54,7 +54,10 @@ const DRAW_BOX = (() => {
   return { minX, maxX, minY, maxY };
 })();
 const annotPos = [
-  [Number((DRAW_BOX.maxX + 5200).toFixed(1)), Number(((DRAW_BOX.minY + DRAW_BOX.maxY) / 2).toFixed(1))],
+  // 放在全部绘制区【左侧之外】，并与第10幕同高：
+  // 这样侧移只有 2200 世界单位，镜头一路都能看到刚画完的场景，
+  // 不会像原来放在 maxX+5200 那样横穿一大片空白纸。
+  [Number((DRAW_BOX.minX - 1600).toFixed(1)), pos[9][1]],
 ];
 
 const lines = [

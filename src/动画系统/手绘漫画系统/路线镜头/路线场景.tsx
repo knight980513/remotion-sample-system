@@ -10,11 +10,27 @@ import { SUBTITLES } from '../无限平面手绘/字幕数据';
 import {
   ROUTE_D, ROUTE_LEN, WORLD_SCALE, SCENE_T, SCENE_POS, ANNOT_SCENES, ANNOT_POS,
 } from './路线数据';
+import { EXTRA_IMAGE, EXTRA_W, EXTRA_H, EXTRA_PATHS } from './附加数据';
 
 /*
  * 李太祖实录 · 路线镜头手绘动画（优化版示例）
  * 全部优化点见桌面「视频高级优化方案.md」；本文件落地其中标注【本次实现】的项。
  * 硬规则：同一张纸；转场期间下一幕的图片和线稿都不提前出现；不做史官批注式旁白。
+ *
+ * ── 本轮（2026-11-29 第七轮）设计说明，全部在代码内注释 ─────────────
+ * 1. 第四幕蒙太奇改为【两张图并行绘制】：
+ *    - mDrawAB 阶段：A（第04幕）与 B（附加图/lineart 31）同时从空白开始画。
+ *    - 镜头用余弦往返（w=0.5-0.5cos(4πq)）在 A、B 之间左右移动，
+ *      首尾速度都为 0，所以不会出现“跳一下”或原地停顿。
+ *    - A、B 各自有手绘笔；两张图的显影在 mReveal 同时发生，不再串行。
+ *    - 单张取景倍率按内容尺寸重新算（MONT_A_S / MONT_B_S），不再统一乘 0.55；
+ *      两图同框用包围盒算 MONT_BOTH_S，保证元素不会缩得过小。
+ * 2. 注释区（第10幕日食 2:15 起）：删除所有音效，只保留注释视频原声。
+ * 3. 情绪推近/拉远：从“绘制最后 30 帧”就开始，和停留段连续，不在画完后才突然推。
+ * 4. 倾斜/3D：借 samples_offline/perspective-marquee 的做法，rotateX+rotateY+perspective
+ *    同时给，并加纸卡投影；注释区侧移最大到 26°，转场也保留 5–14°。
+ * 5. 快闪 burst：按旁白语速（字/秒）挑出最密的 6 幕，把这些幕中段的笔画
+ *    压进 8–9 帧内画完，形成明显“唰”一下的快闪，其余保持匀速。
  */
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 const easeQuart = (t: number) => t < 0.5 ? 8 * t * t * t * t : 1 - Math.pow(-2 * t + 2, 4) / 2;
@@ -26,10 +42,13 @@ interface Stroke {
   props: InstanceType<typeof svgPathProperties>;
   window?: { start: number; end: number };
 }
-type Phase = 'future' | 'draw' | 'hold' | 'lift' | 'sidestep' | 'focus' | 'border' | 'video' | 'return' | 'pan' | 'montage' | 'final' | 'route';
+type Phase =
+  | 'future' | 'draw' | 'hold' | 'lift' | 'sidestep' | 'focus' | 'border' | 'video' | 'return'
+  | 'pan' | 'montage' | 'final' | 'route'
+  | 'mDrawAB' | 'mPull' | 'mReveal' | 'mHold';
 interface Prepared extends PlaneScene {
   si: number; strokes: Stroke[]; focusX: number; focusY: number; fitScale: number;
-  segs: Seg[]; routeLen: number; startFrame: number;
+  segs: Seg[]; routeLen: number; startFrame: number; burst: boolean;
 }
 type Seg =
   | { type: 'travel'; a: Pt; b: Pt; start: number; len: number }
@@ -42,12 +61,63 @@ const ZOOM_ENVELOPE = 0.06;
 const RACK_DARK = 0.4;
 const FREEZE = 0;
 const FREEZE_SCENES = new Set<number>(); // 用户不需要定格
-const MONTAGE_PAIRS = new Set([6, 12, 18]);       // 幕号：6→7、12→13、18→19
+const MONTAGE_PAIRS = new Set<number>(); // 旧版"加长转场"的假蒙太奇已废弃；真蒙太奇在第四幕
 const MONTAGE_FRAMES = 45;
 const ANNOT = { lift: 18, sidestep: 45, focus: 12, border: 24, video: 273, ret: 45 };
 const VIDEO_W = 900, VIDEO_H = 680;
 const END_REVEAL = 120, END_HOLD = 60;
 const ACCENT_COLOR = '#c4553a', INK = '#1A1E2A';
+// 第四幕蒙太奇：A（第04幕）+ B（新加的第二张图/第二个 SVG）
+// 两张图【并行绘制】，镜头在两者之间来回移动；绘制完后拉远同框、同时显影。
+// 时长对齐第4幕旁白（原 drawFrames 417 + 停留 63 ≈ 16 秒），避免字幕被压缩。
+const MONT = { si: 3, drawAB: 360, pull: 40, reveal: 45, hold: 60 };
+const MONT_DUR = MONT.drawAB + MONT.pull + MONT.reveal + MONT.hold;
+// 蒙太奇阶段（并行绘制 + 拉远 + 显影 + 停留）
+const MONT_PHASES = ['mDrawAB', 'mPull', 'mReveal', 'mHold'];
+const isMontPhase = (p: Phase) => (MONT_PHASES as string[]).includes(p);
+
+/* ── 快闪 burst：按旁白语速挑选 ──────────────────────
+ * 统计见生成脚本：幕1 4.5 字/秒、幕16 4.4、幕13 4.2、幕6/17/10 4.1。
+ * 取最密的 6 幕做快闪：这些幕旁白最赶，笔也在这几幕的中段突然加速，
+ * 形成“唰”一下画完一组细节的效果，和旁白节奏对齐。
+ * 实现：把第 34%–52% 的笔画压进 9 帧以内，头尾仍按比例匀速。 */
+const BURST_SCENES = new Set<number>([1, 6, 10, 13, 16, 17]);
+const BURST_FRAMES = 9;
+
+function assignStrokeWindows(strokes: Stroke[], drawFrames: number, burst: boolean) {
+  const n = strokes.length;
+  if (!burst || n < 6) {
+    // 常规：全片匀速（用户要求取消三档变速）
+    strokes.forEach((s, k) => {
+      s.window = { start: (drawFrames * k) / n, end: (drawFrames * (k + 1)) / n };
+    });
+    return;
+  }
+  const i0 = Math.max(1, Math.round(n * 0.34));
+  const i1 = Math.max(i0 + 1, Math.round(n * 0.52));
+  const headEnd = drawFrames * 0.38;
+  const burstLen = Math.min(BURST_FRAMES, drawFrames * 0.12);
+  const burstEnd = headEnd + burstLen;
+  strokes.forEach((s, k) => {
+    let a: number, b: number;
+    if (k < i0) { a = (headEnd * k) / i0; b = (headEnd * (k + 1)) / i0; }
+    else if (k < i1) {
+      const m = i1 - i0;
+      a = headEnd + (burstLen * (k - i0)) / m;
+      b = headEnd + (burstLen * (k - i0 + 1)) / m;
+    } else {
+      const m = n - i1;
+      a = burstEnd + ((drawFrames - burstEnd) * (k - i1)) / m;
+      b = burstEnd + ((drawFrames - burstEnd) * (k - i1 + 1)) / m;
+    }
+    s.window = { start: a, end: b };
+  });
+}
+const EXTRA_STROKES = EXTRA_PATHS.map((p, idx) => {
+  const props = new svgPathProperties(p.d);
+  const len = props.getTotalLength();
+  return { idx, start: props.getPointAtLength(0), end: props.getPointAtLength(len), len, props, width: p.width };
+});
 const PEN_GAP = 3, IMAGE_FADE = 30;
 const ANNOT_SET = new Set(ANNOT_SCENES); // 幕号 1-based
 
@@ -79,14 +149,9 @@ const PREPARED: Prepared[] = (() => {
     const baseScale = clamp(Math.min((1920 * 0.86) / sc.contentW, (1080 * 0.86) / sc.contentH), 0.35, 1.10);
     const fitScale = clamp(baseScale * sc.sizeFactor, 0.28, baseScale * 1.15);
 
-    // 全片匀速：每条笔画平均分配绘制时间（用户要求取消三档变速）
-    const order0 = strokes.map((s) => s.idx);
-    order0.forEach((idx, k) => {
-      strokes[idx].window = {
-        start: sc.drawFrames * k / order0.length,
-        end: sc.drawFrames * (k + 1) / order0.length,
-      };
-    });
+    // 绘制时间窗：普通幕匀速；旁白最密的 6 幕带“快闪 burst”
+    const burst = BURST_SCENES.has(si + 1);
+    assignStrokeWindows(strokes, sc.drawFrames, burst);
 
     // 默认路线顺序（质心扫掠序，生成器已排好）
     const order = strokes.map((s) => s.idx);
@@ -100,11 +165,13 @@ const PREPARED: Prepared[] = (() => {
       cum += st.len; penPt = st.end;
     });
 
-    const item: Prepared = { ...sc, si, strokes, focusX, focusY, fitScale, segs, routeLen: cum, startFrame: cursor };
+    const item: Prepared = { ...sc, si, strokes, focusX, focusY, fitScale, segs, routeLen: cum, startFrame: cursor, burst };
     const freeze = FREEZE_SCENES.has(si + 1) ? FREEZE : 0;
     const annot = ANNOT_SET.has(si + 1) ? ANNOT.lift + ANNOT.sidestep + ANNOT.focus + ANNOT.border + ANNOT.video + ANNOT.ret : 0;
+    const mont = si === MONT.si ? MONT_DUR : 0;
     const pan = MONTAGE_PAIRS.has(si + 1) ? MONTAGE_FRAMES : sc.panFrames;
-    cursor += sc.drawFrames + freeze + HOLD_FRAMES + annot + (si < SCENES.length - 1 ? pan : 0);
+    // 第四幕：整段用蒙太奇替代普通“绘制+停留”，两张图在 mDrawAB 里一起画
+    cursor += (si === MONT.si ? 0 : sc.drawFrames + freeze + HOLD_FRAMES) + annot + mont + (si < SCENES.length - 1 ? pan : 0);
     return item;
   });
 })();
@@ -123,21 +190,85 @@ const FINAL_BOX = (() => {
 })();
 const FINAL_SCALE = Math.min(1920 / (FINAL_BOX.w * 1.15), 1080 / (FINAL_BOX.h * 1.15));
 
+/* ── 蒙太奇 B 图的摆放与取景（本轮重做） ─────────────
+ * 之前 B 图放在 A 右侧 contentW*1.05 处，镜头又统一乘 0.55，元素被缩得很小。
+ * 现在按包围盒重新算：
+ * - B 紧贴 A 右侧，留 180 世界单位的呼吸位；
+ * - 单看 A 用 MONT_A_S（A 高占屏 86%），单看 B 用 MONT_B_S（B 高占屏 82%）；
+ * - 两图同框用 MONT_BOTH_S（包围盒占屏 92%），保证两张都还看得清。 */
+const A4 = PREPARED[MONT.si];
+const MONT_GAP = 180;
+const EXTRA_POS = {
+  x: A4.focusX + A4.contentW / 2 + MONT_GAP + EXTRA_W / 2,
+  y: A4.focusY + A4.contentH * 0.08,
+};
+const MONT_BOX = (() => {
+  const ax0 = A4.focusX - A4.contentW / 2, ax1 = A4.focusX + A4.contentW / 2;
+  const ay0 = A4.focusY - A4.contentH / 2, ay1 = A4.focusY + A4.contentH / 2;
+  const bx0 = EXTRA_POS.x - EXTRA_W / 2, bx1 = EXTRA_POS.x + EXTRA_W / 2;
+  const by0 = EXTRA_POS.y - EXTRA_H / 2, by1 = EXTRA_POS.y + EXTRA_H / 2;
+  const x0 = Math.min(ax0, bx0), x1 = Math.max(ax1, bx1);
+  const y0 = Math.min(ay0, by0), y1 = Math.max(ay1, by1);
+  return { cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, w: x1 - x0, h: y1 - y0 };
+})();
+const MONT_BOTH_S = Math.min((1920 * 0.92) / MONT_BOX.w, (1080 * 0.92) / MONT_BOX.h);
+const MONT_A_S = Math.min((1920 * 0.9) / A4.contentW, (1080 * 0.86) / A4.contentH);
+const MONT_B_S = Math.min((1920 * 0.9) / EXTRA_W, (1080 * 0.82) / EXTRA_H);
+
+// 绘制进度 → 笔尖位置（A/B 并行绘制时各用一支笔）
+function penOnStrokes(strokes: Stroke[], progress: number) {
+  if (!strokes.length) return null;
+  const n = strokes.length;
+  const p = clamp(progress, 0, 1);
+  const idx = Math.min(n - 1, Math.floor(p * n));
+  const lp = clamp(p * n - idx, 0, 1);
+  const sk = strokes[idx];
+  return { x: sk.props.getPointAtLength(sk.len * lp).x, y: sk.props.getPointAtLength(sk.len * lp).y, idx, lp, sk };
+}
+
+/* ── 路线的“面包屑”点 ─────────────────────────────
+ * 转场时镜头沿用户手绘的路线走，但两幕之间常常是一段空白纸，
+ * 光靠纸纹很难看出镜头在动。这里沿路线撒极淡的小点（不是完整路线），
+ * 既提供运动参照，又不会提前剧透结尾的路线现形。 */
+const ROUTE_DOTS = (() => {
+  const out: { x: number; y: number; a: number }[] = [];
+  const step = 18; // 路线单位；× WORLD_SCALE 后约每 207 世界单位一个点
+  for (let a = 0; a < ROUTE_LEN; a += step) {
+    const p = ROUTE.getPointAtLength(a);
+    out.push({ x: p.x * WORLD_SCALE, y: p.y * WORLD_SCALE, a });
+  }
+  return out;
+})();
+
 function getStage(frame: number): Stage {
   let cursor = 0;
   for (let si = 0; si < PREPARED.length; si++) {
     const sd = PREPARED[si];
     const freeze = FREEZE_SCENES.has(si + 1) ? FREEZE : 0;
-    const drawEnd = cursor + sd.drawFrames + freeze;
-    const holdEnd = drawEnd + HOLD_FRAMES;
+    const isMont = si === MONT.si;
+    // 蒙太奇幕没有普通“绘制+停留”，整段由 mDrawAB 承担（两张图并行绘制）
+    const drawEnd = cursor + (isMont ? 0 : sd.drawFrames + freeze);
+    const holdEnd = drawEnd + (isMont ? 0 : HOLD_FRAMES);
     const isAnnot = ANNOT_SET.has(si + 1);
     const annotEnd = isAnnot ? holdEnd + ANNOT.lift + ANNOT.sidestep + ANNOT.focus + ANNOT.border + ANNOT.video + ANNOT.ret : holdEnd;
+    const montEnd = isMont ? cursor + MONT_DUR : annotEnd;
     const pan = MONTAGE_PAIRS.has(si + 1) ? MONTAGE_FRAMES : sd.panFrames;
-    const end = annotEnd + (si < PREPARED.length - 1 ? pan : 0);
+    const end = montEnd + (si < PREPARED.length - 1 ? pan : 0);
 
     if (frame < cursor) return { si, phase: 'future', local: 0, carry: 0 };
     if (frame < drawEnd) return { si, phase: 'draw', local: clamp(frame - cursor, 0, sd.drawFrames), carry: 0 };
     if (frame < holdEnd) return { si, phase: 'hold', local: frame - drawEnd, carry: 0 };
+    if (isMont) {
+      let t = holdEnd;
+      const seq: { phase: Phase; dur: number }[] = [
+        { phase: 'mDrawAB', dur: MONT.drawAB }, { phase: 'mPull', dur: MONT.pull },
+        { phase: 'mReveal', dur: MONT.reveal }, { phase: 'mHold', dur: MONT.hold },
+      ];
+      for (const s of seq) {
+        if (frame < t + s.dur) return { si, phase: s.phase, local: frame - t, carry: 0 };
+        t += s.dur;
+      }
+    }
     if (isAnnot) {
       let t = holdEnd;
       const seq: { phase: Phase; dur: number }[] = [
@@ -151,8 +282,8 @@ function getStage(frame: number): Stage {
       }
     }
     if (frame < end) {
-      const isMont = MONTAGE_PAIRS.has(si + 1);
-      return { si, phase: isMont ? 'montage' : 'pan', local: frame - annotEnd, carry: 0 };
+      const montPair = MONTAGE_PAIRS.has(si + 1);
+      return { si, phase: montPair ? 'montage' : 'pan', local: frame - montEnd, carry: 0 };
     }
     cursor = end;
   }
@@ -161,11 +292,27 @@ function getStage(frame: number): Stage {
   return { si: PREPARED.length - 1, phase: 'route', local: END_REVEAL, carry: 0 };
 }
 
-interface Cam { cx: number; cy: number; s: number; tilt: number; rack: number }
+interface Cam { cx: number; cy: number; s: number; tiltX: number; tiltY: number; rack: number }
+
+/* 情绪点推近/拉远（重点优化项）
+ * 用户要求：不要等笔全部画完才推，绘制快结束时就开始。
+ * 所以把窗口定义为 [绘制结束前 PUSH_LEAD 帧 ... 停留结束]，
+ * 绘制段用负偏移进入，停留段继续累加，两段共用同一个缓动，保证连续不跳。 */
+const PUSH_LEAD = 30;
+const PUSH_IN_SCENES = new Set([11, 19, 23]);
+const PUSH_OUT_SCENES = new Set([8, 20]);
+function emotionScale(si: number, fitScale: number, elapsed: number, total: number) {
+  const pushIn = PUSH_IN_SCENES.has(si + 1);
+  const pushOut = PUSH_OUT_SCENES.has(si + 1);
+  if (!pushIn && !pushOut) return fitScale;
+  const q = clamp(elapsed / total, 0, 1);
+  const e = q * q * (3 - 2 * q);
+  const target = pushIn ? fitScale * 1.18 : fitScale * 0.86;
+  return fitScale + (target - fitScale) * e;
+}
 
 function cameraOf(st: Stage): Cam {
   const sd = PREPARED[st.si];
-  const p = clamp(st.local / Math.max(1, sd.panFrames), 0, 1);
   if (st.phase === 'final' || st.phase === 'route') {
     const q = clamp((st.local + (st.phase === 'route' ? FINAL_ZOOM : 0)) / (FINAL_ZOOM + END_REVEAL), 0, 1);
     const e = q * (2 - q);
@@ -174,25 +321,84 @@ function cameraOf(st: Stage): Cam {
       cx: last.focusX + (FINAL_BOX.cx - last.focusX) * e,
       cy: last.focusY + (FINAL_BOX.cy - last.focusY) * e,
       s: last.fitScale + (FINAL_SCALE - last.fitScale) * e,
-      tilt: 0, rack: 1,
+      tiltX: 0, tiltY: 0, rack: 1,
     };
   }
   if (st.phase === 'pan' || st.phase === 'montage') {
     const dur = st.phase === 'montage' ? MONTAGE_FRAMES : sd.panFrames;
     const q = clamp(st.local / dur, 0, 1), e = easeQuart(q);
     const nx = PREPARED[Math.min(st.si + 1, PREPARED.length - 1)];
+    // 蒙太奇结束后的第一次转场：必须从“两图同框”平滑离开，
+    // 不能再套普通路线 pan（否则会从 BOTH 视图瞬移到第4幕焦点，形成跳切）。
+    if (st.phase === 'pan' && st.si === MONT.si) {
+      return {
+        cx: MONT_BOX.cx + (nx.focusX - MONT_BOX.cx) * e,
+        cy: MONT_BOX.cy + (nx.focusY - MONT_BOX.cy) * e,
+        s: MONT_BOTH_S * 1.03 + (nx.fitScale - MONT_BOTH_S * 1.03) * e,
+        tiltY: 8 * Math.sin(Math.PI * q),
+        tiltX: 3 * Math.sin(Math.PI * q),
+        rack: 1 - RACK_DARK * e,
+      };
+    }
     const arc = SCENE_T[st.si] + (SCENE_T[nx.si] - SCENE_T[st.si]) * e;
     const pt = ROUTE.getPointAtLength(arc);
     const snap = st.local >= dur - SNAP_LAST
       ? clamp((st.local - (dur - SNAP_LAST)) / SNAP_LAST, 0, 1) : 0;
     const base = sd.fitScale + (nx.fitScale - sd.fitScale) * e;
-    const tilt = (st.si + 1 === 4 || st.si + 1 === 20) ? 3 * Math.sin(Math.PI * q) : 0;
+    // 3D 侧拍：借 perspective-marquee 的做法，rotateX + rotateY 一起给；
+    // 第4/20幕（混乱段落）角度更大，2→3 幕这类普通转场也保留 5°，不再是“看不出来”。
+    const special = st.si + 1 === 4 || st.si + 1 === 20;
+    const ampY = special ? 16 : 7;
+    const ampX = special ? 6 : 3;
     return {
       cx: pt.x * WORLD_SCALE, cy: pt.y * WORLD_SCALE,
       s: base * (1 - ZOOM_ENVELOPE * Math.sin(Math.PI * q)),
-      tilt: tilt * (1 - snap), rack: 1 - RACK_DARK * e,
+      tiltY: ampY * Math.sin(Math.PI * q) * (1 - snap),
+      tiltX: ampX * Math.sin(Math.PI * q) * (1 - snap),
+      rack: 1 - RACK_DARK * e,
     };
   }
+  if (isMontPhase(st.phase)) {
+    const dur = st.phase === 'mDrawAB' ? MONT.drawAB : st.phase === 'mPull' ? MONT.pull
+      : st.phase === 'mReveal' ? MONT.reveal : MONT.hold;
+    const q = clamp(st.local / dur, 0, 1);
+    if (st.phase === 'mDrawAB') {
+      // 镜头在 A、B 之间来回三趟：w = 0.5 - 0.5cos(6πq)，首尾速度都为 0。
+      // 这就是“丝滑左右移动”的关键；之前用正弦只走半趟、结尾还停在 B 上，
+      // 下一步拉远从 B 跳回中心，所以看起来是“跳脱”的。
+      const cycles = 3;
+      const w = 0.5 - 0.5 * Math.cos(q * Math.PI * 2 * cycles);
+      const arcY = -26 * Math.sin(Math.PI * w); // 横移带一点上抛，避免纯直线平移
+      // 入场 18 帧：从上一幕的 fitScale 平滑推到单图取景，避免转场结束时突然放大
+      const enter = clamp(st.local / 18, 0, 1);
+      const ee = enter * enter * (3 - 2 * enter);
+      const target = MONT_A_S + (MONT_B_S - MONT_A_S) * w;
+      return {
+        cx: A4.focusX + (EXTRA_POS.x - A4.focusX) * w,
+        cy: A4.focusY + (EXTRA_POS.y - A4.focusY) * w + arcY,
+        s: sd.fitScale + (target - sd.fitScale) * ee,
+        // 倾斜跟着横移速度走（w 的导数 ∝ sin(4πq)），在端点自然归零
+        tiltY: 9 * Math.sin(q * Math.PI * 2 * cycles),
+        tiltX: 3 * Math.sin(Math.PI * q),
+        rack: 1,
+      };
+    }
+    if (st.phase === 'mPull') {
+      // 从 A 平滑退到两图共同中心，再显影；起点与 mDrawAB 结尾完全对齐（都在 A 上）
+      const e = q * q * (3 - 2 * q);
+      return {
+        cx: A4.focusX + (MONT_BOX.cx - A4.focusX) * e,
+        cy: A4.focusY + (MONT_BOX.cy - A4.focusY) * e,
+        s: MONT_A_S + (MONT_BOTH_S - MONT_A_S) * e,
+        tiltY: 5 * Math.sin(Math.PI * q), tiltX: 1.5 * Math.sin(Math.PI * q),
+        rack: 1,
+      };
+    }
+    // 显影/停留：同框并极缓推近 3%，让静态也有呼吸
+    const grow = st.phase === 'mReveal' ? 1 + 0.03 * q : 1.03;
+    return { cx: MONT_BOX.cx, cy: MONT_BOX.cy, s: MONT_BOTH_S * grow, tiltX: 0, tiltY: 0, rack: 1 };
+  }
+
   if (st.phase === 'lift' || st.phase === 'sidestep' || st.phase === 'focus' || st.phase === 'border' || st.phase === 'video' || st.phase === 'return') {
     const ap = ANNOT_POS[ANNOT_SCENES.indexOf(st.si + 1)];
     const q = clamp(st.local / Math.max(1, (
@@ -201,37 +407,50 @@ function cameraOf(st: Stage): Cam {
       st.phase === 'video' ? ANNOT.video : ANNOT.ret
     )), 0, 1);
     const e = easeQuart(q);
-    let cx = sd.focusX, cy = sd.focusY, s = sd.fitScale, tilt = 0;
+    let cx = sd.focusX, cy = sd.focusY, s = sd.fitScale, tiltX = 0, tiltY = 0;
+    const eLine = 1 - Math.pow(1 - q, 3); // 侧移用 easeOut，起步就走，不在原地停顿
     if (st.phase === 'lift') {
-      // 大幅抬起：缩到 0.35×，明确露出整片已画区域
-      s = sd.fitScale * (1 - 0.65 * e); tilt = 9 * Math.sin(Math.PI * q);
+      // 大幅抬起：缩到 0.22×，明确露出整片已画区域；同时给 22° 侧拍
+      s = sd.fitScale * (1 - 0.78 * e);
+      tiltY = 22 * Math.sin(Math.PI * q); tiltX = 7 * Math.sin(Math.PI * q);
     }
     if (st.phase === 'sidestep') {
-      // 保持 0.35× 横移到绘制区外侧的注释区，位移很长、运动明显
-      cx = sd.focusX + (ap[0] - sd.focusX) * e;
-      cy = sd.focusY + (ap[1] - sd.focusY) * e;
-      s = sd.fitScale * 0.35; tilt = 12 * Math.sin(Math.PI * q);
+      cx = sd.focusX + (ap[0] - sd.focusX) * eLine;
+      cy = sd.focusY + (ap[1] - sd.focusY) * eLine;
+      s = sd.fitScale * 0.22;
+      tiltY = 26 * Math.sin(Math.PI * q); tiltX = 8 * Math.sin(Math.PI * q);
     }
     const FOCUS_S = 1.15; // 注释区聚焦倍率：900 宽的视频约 1035px，清楚可见
     if (st.phase === 'focus') {
       cx = ap[0]; cy = ap[1];
       s = sd.fitScale * 0.35 + (FOCUS_S - sd.fitScale * 0.35) * e;
-      tilt = 4 * (1 - e);
+      tiltY = 10 * (1 - e); tiltX = 3 * (1 - e);
     }
     if (st.phase === 'border' || st.phase === 'video') {
-      cx = ap[0]; cy = ap[1]; s = FOCUS_S; tilt = 0;
+      cx = ap[0]; cy = ap[1]; s = FOCUS_S; tiltY = 0; tiltX = 0;
     }
     if (st.phase === 'return') {
       const nx = PREPARED[Math.min(st.si + 1, PREPARED.length - 1)];
       cx = ap[0] + (nx.focusX - ap[0]) * e;
       cy = ap[1] + (nx.focusY - ap[1]) * e;
       s = FOCUS_S + (nx.fitScale - FOCUS_S) * e;
-      tilt = 6 * Math.sin(Math.PI * q);
+      tiltY = 12 * Math.sin(Math.PI * q); tiltX = 4 * Math.sin(Math.PI * q);
     }
-    return { cx, cy, s, tilt, rack: 1 };
+    return { cx, cy, s, tiltX, tiltY, rack: 1 };
+  }
+  if (st.phase === 'draw') {
+    // 绘制最后 30 帧开始推近/拉远（见 emotionScale 注释）
+    const elapsed = st.local - (sd.drawFrames - PUSH_LEAD);
+    const s = emotionScale(st.si, sd.fitScale, elapsed, PUSH_LEAD + HOLD_FRAMES);
+    return { cx: sd.focusX, cy: sd.focusY, s, tiltX: 0, tiltY: 0, rack: 1 };
+  }
+  if (st.phase === 'hold') {
+    const s = emotionScale(st.si, sd.fitScale, PUSH_LEAD + st.local, PUSH_LEAD + HOLD_FRAMES);
+    return { cx: sd.focusX, cy: sd.focusY, s, tiltX: 0, tiltY: 0, rack: 1 };
   }
   return { cx: sd.focusX, cy: sd.focusY, s: sd.fitScale,
-    tilt: (st.si + 1 === 4 || st.si + 1 === 20) ? 3 : 0, rack: 1 };
+    tiltY: (st.si + 1 === 4 || st.si + 1 === 20) ? 8 : 0,
+    tiltX: (st.si + 1 === 4 || st.si + 1 === 20) ? 3 : 0, rack: 1 };
 }
 
 /* ── 字幕 ───────────────────────────────────────── */
@@ -271,6 +490,9 @@ export const 路线镜头场景: React.FC = () => {
   const sd = PREPARED[st.si];
   const cam = useMemo(() => cameraOf(st), [st]);
   const vs = stageWidthScale();
+  // 注释区（日食幕的拉远/侧移/聚焦/画框/视频/返回）整段静音，只留视频原声
+  const inAnnotSection = ANNOT_SET.has(st.si + 1)
+    && ['lift', 'sidestep', 'focus', 'border', 'video', 'return'].includes(st.phase);
 
   // 绘制进度
   const route = useMemo(() => {
@@ -287,16 +509,65 @@ export const 路线镜头场景: React.FC = () => {
   }, [st, sd]);
 
   const worldTransform = `translate(${960 - cam.cx * cam.s * vs}, ${410 - cam.cy * cam.s * vs}) scale(${cam.s * vs})`;
+  // 3D 纸卡：rotateX + rotateY + perspective（借 perspective-marquee 的手法）。
+  // 旋转时按角度略微放大，避免四边露出背景；倾斜越大投影越明显，3D 才“看得出来”。
+  const tiltPower = Math.min(1, (Math.abs(cam.tiltY) + Math.abs(cam.tiltX)) / 22);
+  const cardScale = 1 + 0.06 * tiltPower;
   const wrapperStyle: React.CSSProperties = {
     position: 'absolute', inset: 0, transformStyle: 'preserve-3d',
-    perspective: '1200px', transform: `rotateY(${cam.tilt}deg)`,
+    transformOrigin: '50% 46%',
+    transform: `perspective(1000px) rotateX(${cam.tiltX}deg) rotateY(${cam.tiltY}deg) scale(${cardScale})`,
   };
+
+  // ── 蒙太奇 A/B 并行绘制（本轮核心修正）
+  // A 用 92% 的绘制时长画完，B 晚 6 帧起步、也用 92%，两条进度独立推进，
+  // 所以两张图是同时在画，而不是“先画 A 再画 B”。
+  const montAProgress = st.phase === 'mDrawAB' ? clamp(st.local / (MONT.drawAB * 0.92), 0, 1) : 0;
+  const montBProgress = st.phase === 'mDrawAB' ? clamp((st.local - 6) / (MONT.drawAB * 0.92), 0, 1) : 0;
+  const penA = useMemo(() => {
+    if (st.phase !== 'mDrawAB') return null;
+    const p = penOnStrokes(A4.strokes, montAProgress);
+    return p ? { x: p.x + A4.focusX - A4.contentW / 2, y: p.y + A4.focusY - A4.contentH / 2 } : null;
+  }, [st.phase, montAProgress]);
+  const penB = useMemo(() => {
+    if (st.phase !== 'mDrawAB') return null;
+    const p = penOnStrokes(EXTRA_STROKES, montBProgress);
+    return p ? { x: p.x + EXTRA_POS.x - EXTRA_W / 2, y: p.y + EXTRA_POS.y - EXTRA_H / 2 } : null;
+  }, [st.phase, montBProgress]);
 
   const currentPenPt = route
     ? { x: route.pos.x + sd.focusX - sd.contentW / 2, y: route.pos.y + sd.focusY - sd.contentH / 2 }
     : null;
   const annIdx = ANNOT_SCENES.indexOf(st.si + 1);
   const annotPt = annIdx >= 0 ? { x: ANNOT_POS[annIdx][0], y: ANNOT_POS[annIdx][1] } : null;
+
+  // 注释区画框：笔沿矩形周长走（手绘笔画出来）
+  const borderPen = (() => {
+    if (st.phase !== 'border' || !annotPt) return null;
+    const p = clamp(st.local / ANNOT.border, 0, 1);
+    const left = annotPt.x - VIDEO_W / 2, top = annotPt.y - VIDEO_H / 2;
+    const w = VIDEO_W, h = VIDEO_H, per = 2 * (w + h);
+    let d = p * per;
+    let x = left, y = top;
+    if (d <= w) { x = left + d; }
+    else if (d <= w + h) { x = left + w; y = top + (d - w); }
+    else if (d <= 2 * w + h) { x = left + w - (d - w - h); y = top + h; }
+    else { x = left; y = top + h - (d - 2 * w - h); }
+    return { x, y };
+  })();
+  const penTarget = borderPen ?? currentPenPt;
+
+  const renderPen = (pt: { x: number; y: number }, key: string, size = 110) => (
+    <div key={key} style={{
+      position: 'absolute',
+      left: (960 - cam.cx * cam.s + pt.x * cam.s) * vs,
+      top: (410 - cam.cy * cam.s + pt.y * cam.s) * vs,
+      width: size, height: (size * 149) / 110, transformOrigin: '1px 0px',
+      pointerEvents: 'none', filter: 'drop-shadow(3px 6px 4px rgba(0,0,0,.18))', zIndex: 999,
+    }}>
+      <Img src={staticFile('李太祖手绘笔.png')} style={{ width: size, height: (size * 149) / 110 }} />
+    </div>
+  );
 
   return (
     <AbsoluteFill style={{ backgroundColor: '#F9F6F0', overflow: 'hidden' }}>
@@ -314,9 +585,30 @@ export const 路线镜头场景: React.FC = () => {
         transform: `translate(${-(cam.cx * cam.s * 0.32 % 512)}px, ${-(cam.cy * cam.s * 0.32 % 512)}px)`,
         willChange: 'transform',
       }} />
+      {/* 极淡的参照点阵：给镜头运动一个"参照物"，让移动看得出来，又不抢主视觉 */}
+      <div style={{
+        position: 'absolute', inset: -1200,
+        backgroundImage: 'radial-gradient(circle, rgba(26,30,42,0.09) 1.3px, transparent 1.7px)',
+        backgroundSize: '190px 190px',
+        transform: `translate(${-(cam.cx * cam.s * 0.55 % 190)}px, ${-(cam.cy * cam.s * 0.55 % 190)}px)`,
+        pointerEvents: 'none',
+      }} />
       <div style={{ position: 'absolute', inset: 0, backgroundImage: `url("${PAPER_VIGNETTE}")`, backgroundSize: '1920px 1080px', pointerEvents: 'none' }} />
 
       <div style={wrapperStyle}>
+        {/* 3D 时给“纸卡”补一层纸面：旋转后四边会露出来，有纸纹才像一张被抬起的纸，
+            而不是把画面直接扭斜。只在倾斜时显示，正常阶段仍是原来的无限纸。 */}
+        <div style={{
+          position: 'absolute', inset: 0, pointerEvents: 'none',
+          backgroundImage: `url("${PAPER_TILE}")`, backgroundSize: '512px 512px',
+          opacity: 0.92 * tiltPower,
+        }} />
+        {/* 3D 纸卡投影：只在大角度倾斜时出现，让“纸被抬起来”看得见 */}
+        <div style={{
+          position: 'absolute', inset: 0, pointerEvents: 'none',
+          boxShadow: '0 48px 110px rgba(70,48,18,0.30), inset 0 0 0 1px rgba(255,255,255,0.22)',
+          opacity: tiltPower, borderRadius: 3,
+        }} />
         <svg viewBox="0 0 1920 1080" width={1920} height={1080} style={{ position: 'absolute' }}>
           <defs>
             <filter id="sk" x="-20%" y="-20%" width="140%" height="140%">
@@ -329,14 +621,30 @@ export const 路线镜头场景: React.FC = () => {
             </filter>
           </defs>
 
+          {/* 路线面包屑：转场/拉远/侧移时沿路线撒极淡小点。
+              给镜头运动一个参照物；不画完整路线，结尾的路线现形仍然成立。 */}
+          {(st.phase === 'pan' || st.phase === 'lift' || st.phase === 'sidestep') && (() => {
+            const limit = st.phase === 'pan'
+              ? SCENE_T[Math.min(st.si + 1, SCENE_T.length - 1)]
+              : SCENE_T[st.si];
+            return (
+              <g transform={worldTransform} opacity={st.phase === 'pan' ? 0.16 : 0.24}>
+                {ROUTE_DOTS.map((d) => (d.a <= limit ? (
+                  <circle key={d.a} cx={d.x} cy={d.y} r={10} fill={INK} />
+                ) : null))}
+              </g>
+            );
+          })()}
+
           {PREPARED.map((scene) => {
-            const isNext = (st.phase === 'pan' || st.phase === 'montage' || st.phase === 'return') && scene.si === st.si + 1;
+            const isNext = (st.phase === 'pan' || st.phase === 'return') && scene.si === st.si + 1;
             const wide = st.phase === 'final' || st.phase === 'route';
             // 拉起/侧移/返回时，之前画过的幕全部保留在纸上（幕布感）
             const keepAllPast = st.phase === 'lift' || st.phase === 'sidestep' || st.phase === 'return';
             if (st.si < scene.si && !isNext) return null;
-            // 性能：普通阶段保留当前幕及前 2 幕；拉起/侧移保留前 6 幕；全景/路线全画
-            const behind = keepAllPast ? 6 : 2;
+            // 性能：普通阶段保留当前幕及前 2 幕；转场保留前 4 幕（纸面不空）；
+            // 拉起/侧移保留全部已画场景；全景/路线全画
+            const behind = keepAllPast ? st.si + 1 : st.phase === 'pan' ? 4 : 2;
             if (!wide && scene.si < st.si - behind) return null;
             const isCurrent = st.si === scene.si;
             const localF = clamp(st.local, 0, scene.drawFrames);
@@ -344,11 +652,16 @@ export const 路线镜头场景: React.FC = () => {
             const nextOp = isNext ? 0 : 1; // 转场中下一幕线稿不出现
             const op = rackOp * nextOp;
 
-            const sub = SUBTITLES[scene.si];
+            const inMont = isMontPhase(st.phase);
+            // 蒙太奇：绘制和拉远阶段只显示线稿，mReveal 才和 B 图一起显影
+            const montImgOp = st.phase === 'mReveal'
+              ? interpolate(st.local, [PEN_GAP, PEN_GAP + IMAGE_FADE], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' })
+              : st.phase === 'mHold' ? 1 : 0;
             const imgOp = st.phase === 'final' || st.phase === 'route' ? 1
               : isCurrent && st.phase === 'draw' ? 0
               : isCurrent && st.phase === 'hold'
                 ? interpolate(st.local, [PEN_GAP, PEN_GAP + IMAGE_FADE], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' })
+                : isCurrent && inMont ? montImgOp
                 : isCurrent && (st.phase === 'lift' || st.phase === 'sidestep' || st.phase === 'focus' || st.phase === 'border' || st.phase === 'video' || st.phase === 'return') ? 1
                 : isNext ? 0 : 1;
 
@@ -357,14 +670,22 @@ export const 路线镜头场景: React.FC = () => {
             const firstScene = scene.si === 0;
             const pathGroupOpacity = firstScene ? 1 : 1 - imgOp;
             return (
-              <g key={scene.label} opacity={op} transform={worldTransform}>
+              <g key={scene.label} opacity={op} transform={worldTransform}
+                style={{ filter: !isCurrent && (st.phase === 'pan' || st.phase === 'montage') ? 'blur(1.6px)' : undefined }}>
                 <g opacity={pathGroupOpacity} transform={`translate(${scene.focusX - scene.contentW / 2}, ${scene.focusY - scene.contentH / 2})`}>
                   {scene.strokes.map((sk) => {
                     const p = scene.paths[sk.idx];
                     const w = sk.window!;
-                    let prog = isCurrent && st.phase === 'draw'
-                      ? clamp((localF - w.start) / Math.max(1, w.end - w.start), 0, 1)
-                      : (isCurrent && st.phase === 'hold') || st.si > scene.si ? 1 : 0;
+                    const n = scene.strokes.length;
+                    let prog: number;
+                    if (isCurrent && st.phase === 'mDrawAB') {
+                      // A 图与 B 图并行绘制：按索引把 montAProgress 摊到每条笔画
+                      prog = clamp(montAProgress * n - sk.idx, 0, 1);
+                    } else if (isCurrent && st.phase === 'draw') {
+                      prog = clamp((localF - w.start) / Math.max(1, w.end - w.start), 0, 1);
+                    } else {
+                      prog = (isCurrent && (st.phase === 'hold' || inMont)) || st.si > scene.si ? 1 : 0;
+                    }
                     return (
                       <path key={sk.idx} d={p.d} fill="none"
                         stroke={p.accent ? ACCENT_COLOR : INK}
@@ -392,6 +713,60 @@ export const 路线镜头场景: React.FC = () => {
             );
           })}
 
+          {/* 第四幕蒙太奇 · B 图（第二个 SVG）：与 A 图并行绘制，mReveal 时一起显影。
+              蒙太奇结束后 B 和 A 一样留在纸上（老场景不消失），只是镜头走远了。 */}
+          {st.si >= MONT.si && (() => {
+            const isScene4 = st.si === MONT.si;
+            // 第4幕只在自己的蒙太奇阶段和随后离开的 pan 里渲染，避免普通绘制阶段提前出现
+            if (isScene4 && !isMontPhase(st.phase) && st.phase !== 'pan' && st.phase !== 'final' && st.phase !== 'route') return null;
+            const shownProg = isScene4 && st.phase === 'mDrawAB' ? montBProgress : 1;
+            const imgOp = !isScene4 ? 1
+              : st.phase === 'mReveal'
+                ? interpolate(st.local, [PEN_GAP, PEN_GAP + IMAGE_FADE], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' })
+                : st.phase === 'mHold' || st.phase === 'pan' ? 1 : 0;
+            const groupOp = isScene4 && st.phase === 'pan' ? cam.rack : 1;
+            const n = EXTRA_STROKES.length;
+            return (
+              <g opacity={groupOp} transform={worldTransform}>
+                <g opacity={1 - imgOp} transform={`translate(${EXTRA_POS.x - EXTRA_W / 2}, ${EXTRA_POS.y - EXTRA_H / 2})`}>
+                  {EXTRA_STROKES.map((sk, idx) => {
+                    const p = clamp(shownProg * n - idx, 0, 1);
+                    return (
+                      <path key={idx} d={EXTRA_PATHS[idx].d}
+                        fill="none" stroke={INK} strokeWidth={sk.width}
+                        strokeLinecap="round" strokeLinejoin="round"
+                        strokeDasharray={sk.len} strokeDashoffset={sk.len * (1 - p)}
+                        opacity={p > 0 ? 1 : 0} />
+                    );
+                  })}
+                </g>
+                <g opacity={imgOp} transform={`translate(${EXTRA_POS.x - EXTRA_W / 2}, ${EXTRA_POS.y - EXTRA_H / 2})`}>
+                  <image href={staticFile(EXTRA_IMAGE)} x={0} y={0} width={EXTRA_W} height={EXTRA_H}
+                    preserveAspectRatio="none" />
+                </g>
+              </g>
+            );
+          })()}
+
+          {/* 注释区定位虚线框：只在拉远/侧移/聚焦时淡淡出现，给镜头一个“目的地”，
+              聚焦完成后淡出，再由手绘笔正式画实体边框（用户要求边框必须由笔画出） */}
+          {annotPt && (st.phase === 'lift' || st.phase === 'sidestep' || st.phase === 'focus') && (() => {
+            const fade = st.phase === 'focus' ? 1 - clamp(st.local / ANNOT.focus, 0, 1) : 1;
+            const lx = annotPt.x - VIDEO_W / 2, ty = annotPt.y - VIDEO_H / 2;
+            return (
+              <g transform={worldTransform} opacity={0.5 * fade}>
+                <rect x={lx} y={ty} width={VIDEO_W} height={VIDEO_H} fill="none"
+                  stroke={INK} strokeWidth={5} strokeDasharray="24 22" />
+                {[[lx, ty], [lx + VIDEO_W, ty], [lx, ty + VIDEO_H], [lx + VIDEO_W, ty + VIDEO_H]].map(([x, y], i) => (
+                  <g key={i}>
+                    <line x1={x - 40} y1={y} x2={x + 40} y2={y} stroke={INK} strokeWidth={6} />
+                    <line x1={x} y1={y - 40} x2={x} y2={y + 40} stroke={INK} strokeWidth={6} />
+                  </g>
+                ))}
+              </g>
+            );
+          })()}
+
           {/* 注释区边框：笔画出 */}
           {annotPt && (st.phase === 'border' || st.phase === 'video') && (
             <g transform={worldTransform}>
@@ -411,36 +786,31 @@ export const 路线镜头场景: React.FC = () => {
           )}
         </svg>
 
-        {/* 注释区视频：必须用 Sequence 把局部帧归零，否则 OffthreadVideo 会按合成帧
-            去取视频时间（第 3600+ 帧早就超过 9 秒），表现为不动/黑屏 */}
+        {/* 注释区视频：必须用 Sequence 把局部帧归零，否则视频会按合成帧
+            去取时间（第 3600+ 帧早就超过 9 秒），表现为不动/黑屏。
+            用户要求：2:15 注释区除视频原声外，删除所有音效，所以这里不静音。 */}
         {annotPt && st.phase === 'video' && (
           <Sequence from={frame - st.local} durationInFrames={ANNOT.video} layout="none">
             <div style={{
               position: 'absolute',
-              left: (960 - cam.cx * cam.s + (annotPt.x - VIDEO_W / 2) * cam.s) * vs,
-              top: (410 - cam.cy * cam.s + (annotPt.y - VIDEO_H / 2) * cam.s) * vs,
-              width: VIDEO_W * cam.s * vs, height: VIDEO_H * cam.s * vs,
+              // 内缩 14 个世界单位：让手绘边框留在视频外侧，不被视频盖住
+              left: (960 - cam.cx * cam.s + (annotPt.x - VIDEO_W / 2 + 14) * cam.s) * vs,
+              top: (410 - cam.cy * cam.s + (annotPt.y - VIDEO_H / 2 + 14) * cam.s) * vs,
+              width: (VIDEO_W - 28) * cam.s * vs, height: (VIDEO_H - 28) * cam.s * vs,
               overflow: 'hidden', opacity: clamp(st.local / 10, 0, 1),
             }}>
-              {/* 本机 Rust 合成器对 OffthreadVideo 会 OOM，统一用 <Video> 并静音 */}
-              <Video src={staticFile('素材/手绘漫画系统/路线镜头/注释视频.mp4')} muted
+              {/* 本机 Rust 合成器对 OffthreadVideo 会 OOM，统一用 <Video>；保留原声 */}
+              <Video src={staticFile('素材/手绘漫画系统/路线镜头/注释视频.mp4')} volume={0.95}
                 style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
             </div>
           </Sequence>
         )}
 
-        {/* 手绘笔：屏幕坐标层，跟 wrapper 一起做 3D 侧拍 */}
-        {currentPenPt && st.phase === 'draw' && (
-          <div style={{
-            position: 'absolute',
-            left: (960 - cam.cx * cam.s + currentPenPt.x * cam.s) * vs,
-            top: (410 - cam.cy * cam.s + currentPenPt.y * cam.s) * vs,
-            width: 110, height: 149, transformOrigin: '1px 0px', pointerEvents: 'none',
-            filter: 'drop-shadow(3px 6px 4px rgba(0,0,0,.18))', zIndex: 999,
-          }}>
-            <Img src={staticFile('李太祖手绘笔.png')} style={{ width: 110, height: 149 }} />
-          </div>
-        )}
+        {/* 手绘笔：屏幕坐标层，跟 wrapper 一起做 3D 侧拍。
+            蒙太奇并行绘制时 A、B 各一支笔；普通绘制/画框时一支。 */}
+        {st.phase === 'mDrawAB' && penA && renderPen(penA, 'penA', 96)}
+        {st.phase === 'mDrawAB' && penB && renderPen(penB, 'penB', 96)}
+        {(st.phase === 'draw' || st.phase === 'border') && penTarget && renderPen(penTarget, 'pen', 110)}
       </div>
 
       {/* 左下角幕号 */}
@@ -477,7 +847,10 @@ export const 路线镜头场景: React.FC = () => {
         const sub = SUBTITLES[st.si];
         if (!sub) return null;
         const lines = subtitleLines(sub.text);
-        const showFrames = sd.drawFrames + (FREEZE_SCENES.has(st.si + 1) ? FREEZE : 0) + HOLD_FRAMES;
+        // 第四幕用整段蒙太奇时长做字幕分布，否则会按普通“绘制+停留”算而错位
+        const showFrames = st.si === MONT.si
+          ? MONT_DUR
+          : sd.drawFrames + (FREEZE_SCENES.has(st.si + 1) ? FREEZE : 0) + HOLD_FRAMES;
         const elapsed = clamp(frame - sd.startFrame, 0, showFrames);
         const p = elapsed / showFrames;
         const total = lines.reduce((s, l) => s + l.length, 0);
@@ -505,25 +878,40 @@ export const 路线镜头场景: React.FC = () => {
       {(() => {
         const badges: string[] = [];
         const phaseName: Record<string, string> = {
-          draw: '绘制', hold: '停留/图片淡入', pan: '转场', montage: '蒙太奇长镜头',
+          draw: '绘制', hold: '停留/图片淡入', pan: '转场',
           lift: '注释区·拉远抬起', sidestep: '注释区·侧移', focus: '注释区·聚焦',
           border: '注释区·画边框', video: '注释区·播放视频', return: '注释区·返回',
           final: '结尾·全景拉远', route: '结尾·路线现形',
+          mDrawAB: '蒙太奇·双图并行绘制', mPull: '蒙太奇·拉远同框',
+          mReveal: '蒙太奇·双图显影', mHold: '蒙太奇·同框停留',
         };
         badges.push(`阶段：${phaseName[st.phase] || st.phase}`);
+        const tiltMag = Math.hypot(cam.tiltX, cam.tiltY);
         if (st.phase === 'pan' || st.phase === 'montage' || st.phase === 'return') {
-          badges.push(`速度坡 / 焦点转移`);
-          if (Math.abs(cam.tilt) > 0.5) badges.push(`3D侧拍 ${cam.tilt.toFixed(1)}°`);
+          badges.push(`速度坡 / 焦点转移 / 景深假象`);
+          if (tiltMag > 0.5) badges.push(`3D侧拍 ${tiltMag.toFixed(1)}°`);
         }
-        if (st.phase === 'draw' && sd.tiered) badges.push('笔画三档变速');
-        if (st.phase === 'draw' && FREEZE_SCENES.has(st.si + 1)) badges.push('定格 10 帧');
-        if (st.phase === 'draw' && st.si + 1 === 4) badges.push('快闪 burst');
-        if (st.phase === 'draw' && Math.abs(cam.tilt) > 0.5) badges.push(`画面倾斜 ${cam.tilt.toFixed(1)}°`);
-        if (st.phase === 'hold' && [11, 19, 23].includes(st.si + 1)) badges.push('推近 1.12×');
-        if (st.phase === 'hold' && [8, 20].includes(st.si + 1)) badges.push('拉远 0.9×');
+        if (isMontPhase(st.phase)) {
+          badges.push(st.phase === 'mDrawAB' ? '两图并行绘制（A/B 同时）' : '双图蒙太奇同框');
+          if (tiltMag > 0.5) badges.push(`3D往返 ${tiltMag.toFixed(1)}°`);
+        }
+        if (tiltMag > 0.5 && !['pan', 'return', 'montage'].includes(st.phase)) {
+          badges.push(`纸卡 3D ${tiltMag.toFixed(1)}°`);
+        }
+        if (st.phase === 'draw' && sd.burst
+          && st.local >= sd.drawFrames * 0.30 && st.local <= sd.drawFrames * 0.50) {
+          badges.push('快闪 burst（中段 9 帧）');
+        }
+        const emotion = PUSH_IN_SCENES.has(st.si + 1) || PUSH_OUT_SCENES.has(st.si + 1);
+        if (emotion && st.phase === 'draw' && st.local >= sd.drawFrames - PUSH_LEAD) {
+          badges.push(PUSH_IN_SCENES.has(st.si + 1) ? '情绪推近（绘制末段已开始）' : '情绪拉远（绘制末段已开始）');
+        }
+        if (emotion && st.phase === 'hold') {
+          badges.push(PUSH_IN_SCENES.has(st.si + 1) ? '情绪推近 1.18×' : '情绪拉远 0.86×');
+        }
         if (sd.paths.some((p) => p.accent)) badges.push('橘色点睛');
-        if ([4, 11, 20].includes(st.si + 1)) badges.push('手写字抖动强化');
         if (SOUNDS.some((s) => s.scene === st.si + 1)) badges.push('真实环境音');
+        if (st.phase === 'video') badges.push('仅保留视频原声');
         badges.push('双层纸纹视差');
         badges.push('字幕自动避让');
         return (
@@ -542,17 +930,14 @@ export const 路线镜头场景: React.FC = () => {
         );
       })()}
 
-      {/* 真实环境音（只取现成采集录音，不用合成音） */}
-      {SOUNDS.filter((s) => s.scene === st.si + 1).map((s) => (
+      {/* 真实环境音（只取现成采集录音，不用合成音）
+          用户要求：注释区（第10幕 2:15 起）除视频原声外，其他音频全部删除。
+          因此这里在注释阶段整段静音，且原先的转场 whoosh 已移除。 */}
+      {!inAnnotSection && SOUNDS.filter((s) => s.scene === st.si + 1).map((s) => (
         <Sequence key={s.src} from={sd.startFrame} durationInFrames={s.len} layout="none">
           <Audio src={staticFile(s.src)} volume={s.vol} />
         </Sequence>
       ))}
-      {ANNOT_SET.has(st.si + 1) && (st.phase === 'sidestep' || st.phase === 'video') && (
-        <Sequence from={frame} durationInFrames={45} layout="none">
-          <Audio src={staticFile('素材/音效库/17现成采集/转场/1490-fast-whoosh-transition.mp3')} volume={0.15} />
-        </Sequence>
-      )}
     </AbsoluteFill>
   );
 };
