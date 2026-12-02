@@ -32,6 +32,15 @@
 ## 6. 图标 / 人物素材获取、抠图与配置（全项目强制）
 详见 `skills/image-matting/SKILL.md` —— 搜索→curl→Format-Hex→rembg→staticFile，回退兜底。
 
+## 6.1 Token 纪律（高频，详见 `docs/agent-token-discipline.md`）
+
+- 每次工具调用 = 一次全量请求（实测单步 ≈ 85k token），**少一次往返就省 8.5 万**。
+- 先 `grep` 拿行号，再 `read` 命中附近 60–80 行；禁止整文件 / 整段 HTML 读。
+- 互不依赖的调用同一轮发出；改完不复查，全部改完只跑一次 `npm run test:types`。
+- shell 输出必须限量（`-First 20`）；禁止对含 base64 的大文件整行 `Select-String`。
+- 默认不截图、不 render；必须问的一次问清，不用 `question` 做单点确认。
+- 换任务开新会话；回复只写「结论 / 改动文件 / 验证方式」，不写长总结。
+
 ## 7. 全局复用技能与文档（来源于 D:\ceshi，已落盘）
 - 本样本系统内未命中对应 md，**已全部写入** `skills/ceshi/` 与 `docs/`，Agent 按需指向：
 - 文档1：`docs/map-highlight-city-localization.md`（800×772 两点校准 `x=1.3816*lng+500.34`）
