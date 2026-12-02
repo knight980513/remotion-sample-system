@@ -2,10 +2,20 @@
 
 > 此文件为本项目的硬性代理指令，新开聊天窗口时自动读取，优先级高于所有文档示例。
 
-## 1. 禁止落盘验证
-- 未获用户消息中明确包含“截图”“still”“render”“导出视频/图片”等关键词时，**禁止执行** `npx remotion still` / `npx remotion render` / 任何写 `out/` 的命令。
-- 默认校验仅 `npm run lint`（`tsc --noEmit`）+ `npx remotion compositions src/index.ts`（只列 composition，不落盘）。
-- 视觉验证一律提示用户用 `npm run studio` 人工查看。
+## 1. 铁律：禁止截图 / 禁止视觉验证（最高优先级，覆盖一切文档）
+
+- **Agent 一律不截图、不开浏览器、不做视觉确认。** 视觉验证 100% 由用户自己完成（`npm run studio` 或自己开页面）。
+- 未获用户消息中明确包含“截图”“still”“render”“导出视频/图片”等关键词时，**禁止** `browser.screenshot`、浏览器断言、`npx remotion still`、`npx remotion render`、任何写 `out/` 的命令。
+- 即使用户报了“画面不对”，也只改代码 + 说明改了什么，**不截图自证**；需要看图由用户提供。
+- 唯一允许的自动校验：`npm run test:types`（`tsc --noEmit`），收尾跑一次；需要时再加一次 `npx remotion compositions src/index.ts`（只列 composition，不落盘）。
+- 其余验证（观感、交互、录屏、导出）全部交给用户。
+
+## 1.1 少往返 / 少输出
+
+- 独立调用同一轮发出；先 `grep` 拿行号，再 `read` 命中附近 60–80 行。
+- 改完不复查文件；同一文件连续 edit，最后统一校验一次。
+- shell 必须限量 `-First 20`；禁止对含 base64 / 大 JSON 的文件整行输出。
+- 不主动跑多余命令；回复只写「结论 / 改动文件 / 需要你验证什么」。
 
 ## 2. 拆分与 Token
 - 日常改动画只读 `src/动画系统/<系统>/动画说明.md` + 目标文件 60-80 行，不读全量。
