@@ -401,11 +401,6 @@
             <option value="skeleton">骨架追踪（更贴线，较慢）</option>
           </select>
         </div>
-        <label class="chk" style="margin-top:10px">
-          <input type="checkbox" id="cleanRoute" checked>
-          干净模式（不逐条描碎小分支）
-        </label>
-        <p class="hint" style="margin-top:6px">干净模式：3px 粗网格 → 细化 → 剪短分支 → 只保留相对大块路线；小细节仍按最近路线种子显色，但笔尖不去描。关闭则回到网格/骨架逐条描。</p>
         <div class="ctl">
           <div class="row"><label for="inkC">墨迹灵敏度 C</label><b id="inkCVal">10</b></div>
           <input id="inkC" type="range" min="2" max="40" step="1" value="10">
@@ -415,6 +410,11 @@
           <input id="importDur" type="range" min="8" max="30" step="1" value="14">
         </div>
       </div>
+      <label class="chk" style="margin-top:10px">
+        <input type="checkbox" id="cleanRoute">
+        干净模式（仅导入图片生效，默认关闭）
+      </label>
+      <p class="hint" style="margin-top:6px">勾选后：3px 粗网格 → 细化 → 剪短分支 → 只保留相对大块路线，并清掉极小墨点；小细节仍按最近路线种子显色，但笔尖不去逐条描。关闭则按网格/骨架逐条描，保持原样。</p>
       <p class="hint">导入后走原版流水线：自适应阈值（C=10）→ 网格/骨架笔迹 → 笔尖逐段揭示 + 网格块填充 → 轮廓扫色 / 笔刷。白底自动透明露出纸张。也可以把图片直接拖进画布；导入图按单个区域处理。</p>
     </div>
 
@@ -451,14 +451,14 @@
 
       <div class="brush-only" hidden>
         <label class="chk" style="margin-top:10px">
-          <input type="checkbox" id="brushFill" checked>
-          补扫空腔（推荐）
+          <input type="checkbox" id="brushFill">
+          补扫空腔（可选）
         </label>
         <label class="chk" style="margin-top:6px">
           <input type="checkbox" id="fillOnEnd">
           区域结束时补全颜色
         </label>
-        <p class="hint">笔刷先沿 ink 轨迹回刷；勾选补扫后，再用同一支笔蛇形补满所有色区，所以月亮、猫身这类大色块中间不会留洞。关闭补扫就是原版 brush（会漏色），留作对照。</p>
+        <p class="hint">默认保持原版 brush：只沿 ink 轨迹回刷，画完不会额外左右扫。需要补大色块中心的洞时再勾选「补扫空腔」。</p>
       </div>
 
       <div class="region-only" hidden>
@@ -3111,14 +3111,15 @@ class Engine {
     for (const r of this.regions) {
       if (t >= r.end) {
         if (!r._state.ink) {
-          this.bakeInk(r);
+          // 只把当前已经露出的墨迹并入底图，避免整层线稿在结尾突然变深/跳出
+          this.inkBakedCtx.drawImage(this.activeInk, 0, 0);
           r._state.ink = true;
           this.clearActiveInk();
         }
         if (!r._state.color) this.finishColor(r);
       } else if (t >= r.inkEnd) {
         if (!r._state.ink) {
-          this.bakeInk(r);
+          this.inkBakedCtx.drawImage(this.activeInk, 0, 0);
           r._state.ink = true;
           this.clearActiveInk();
         }
@@ -3358,14 +3359,14 @@ const DEFAULTS = {
   blocks: 18,
   brushRadius: 40,
   fillOnEnd: false,
-  brushFill: true,
+  brushFill: false,
   weights: '2:1',
   quality: '1280x720',
   showPen: true,
   useLaterMask: true,
   blockTol: 30,
   importDuration: 14000,
-  cleanRoute: true,
+  cleanRoute: false,
   speed: 1,
 };
 
@@ -3376,14 +3377,14 @@ const params = {
   blocks: 18,
   brushRadius: 40,
   fillOnEnd: false,
-  brushFill: true,
+  brushFill: false,
   weights: '2:1',
   quality: '1280x720',
   showPen: true,
   useLaterMask: true,
   inkC: 10,
   inkPathMode: 'grid',
-  cleanRoute: true,
+  cleanRoute: false,
   blockTol: 30,
   importDuration: 14000,
   debug: { boxes: false, mask: false, resistance: false, front: false, path: false, blocks: false },
