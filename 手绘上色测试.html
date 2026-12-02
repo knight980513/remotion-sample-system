@@ -451,14 +451,14 @@
 
       <div class="brush-only" hidden>
         <label class="chk" style="margin-top:10px">
-          <input type="checkbox" id="brushFill">
-          补扫空腔（可选）
+          <input type="checkbox" id="brushFill" checked>
+          近笔扩散补色（推荐）
         </label>
         <label class="chk" style="margin-top:6px">
           <input type="checkbox" id="fillOnEnd">
           区域结束时补全颜色
         </label>
-        <p class="hint">默认保持原版 brush：只沿 ink 轨迹回刷，画完不会额外左右扫。需要补大色块中心的洞时再勾选「补扫空腔」。</p>
+        <p class="hint">开启后笔刷仍只沿 ink 轨迹走，但颜色按「最近笔迹点 + 距离延迟」在笔尖附近扩散开，笔刷够不到的大色块中心会在最近轨迹点经过时自然补上，不会在最后再左右扫一遍。关闭则回到原版 brush（会漏色）。</p>
       </div>
 
       <div class="region-only" hidden>
@@ -1873,6 +1873,8 @@ class Engine {
       r.blockDone = null;
       r._fillKey = '';
       r._fillPath = null;
+      r._colorBucketKey = '';
+      r._colorBuckets = null;
     });
   }
 
@@ -2082,6 +2084,8 @@ class Engine {
     r.blockDone = null;
     r._fillKey = '';
     r._fillPath = null;
+    r._colorBucketKey = '';
+    r._colorBuckets = null;
   }
 
   buildPaper() {
@@ -2194,6 +2198,7 @@ class Engine {
       r.blockPt = -1;
       r.fillS = 0;
       r.fillPt = -1;
+      r._colorBucketCursor = -1;
       if (r.stampedCells) r.stampedCells.fill(0);
       if (r.blockDone) r.blockDone.fill(0);
     }
@@ -2389,7 +2394,8 @@ class Engine {
       r.cursors = null;
       r.fillS = 0;
       r.fillPt = -1;
-      if (this.opts.brushFill) this.buildBrushFill(r);
+      r._colorBucketCursor = -1;
+      if (this.opts.brushFill) this.ensureBrushColorBuckets(r);
     }
   }
 
@@ -2512,6 +2518,95 @@ class Engine {
   }
 
   // ---- brush 补扫：沿 ink 轨迹刷完后，用同一支笔蛇形补满色区 ----
+  // ---- 方案 B：颜色按最近笔迹点 + 距离延迟扩散，不在末尾蛇形补扫 ----
+  ensureBrushColorBuckets(r) {
+    const key = this.W + 'x' + this.H + '|' + r.brushSamples.length;
+    if (r._colorBucketKey === key && r._colorBuckets) return r._colorBuckets;
+    const p = r.rectPx;
+    const rw = p.w, rh = p.h;
+    const samples = r.brushSamples;
+    if (!samples.length) return null;
+    const cell = Math.max(2, Math.round(4 * this.S));
+    const cols = Math.ceil(rw / cell), rows = Math.ceil(rh / cell);
+    const seedOrder = new Int32Array(cols * rows).fill(-1);
+    const seedX = new Float32Array(cols * rows);
+    const seedY = new Float32Array(cols * rows);
+    const q = new Int32Array(cols * rows);
+    let head = 0, tail = 0;
+
+    for (let k = 0; k < samples.length; k++) {
+      const x = clamp(Math.round(samples[k].x - p.x), 0, rw - 1);
+      const y = clamp(Math.round(samples[k].y - p.y), 0, rh - 1);
+      const ci = ((y / cell) | 0) * cols + ((x / cell) | 0);
+      if (seedOrder[ci] >= 0) continue;
+      seedOrder[ci] = k;
+      seedX[ci] = x;
+      seedY[ci] = y;
+      q[tail++] = ci;
+    }
+    const N8 = [[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]];
+    while (head < tail) {
+      const cur = q[head++];
+      const r0 = (cur / cols) | 0, c0 = cur % cols;
+      for (let k = 0; k < 8; k++) {
+        const nr = r0 + N8[k][0], nc = c0 + N8[k][1];
+        if (nr < 0 || nc < 0 || nr >= rows || nc >= cols) continue;
+        const ni = nr * cols + nc;
+        if (seedOrder[ni] >= 0) continue;
+        seedOrder[ni] = seedOrder[cur];
+        seedX[ni] = seedX[cur];
+        seedY[ni] = seedY[cur];
+        q[tail++] = ni;
+      }
+    }
+
+    const spread = Math.max(0.6, (samples.length - 1) / 30 * 0.12);
+    const buckets = Array.from({ length: samples.length }, () => []);
+    const color = r.colorCrop;
+    const total = rw * rh;
+    for (let mi = 0; mi < total; mi++) {
+      const ci = mi * 4;
+      if (color[ci + 3] < 8) continue;
+      const x = mi % rw, y = (mi / rw) | 0;
+      const gx = ((y / cell) | 0) * cols + ((x / cell) | 0);
+      const so = seedOrder[gx];
+      if (so < 0) continue;
+      const dx = x - seedX[gx], dy = y - seedY[gx];
+      const dist = Math.hypot(dx, dy) / cell;
+      const order = Math.min(samples.length - 1, so + Math.min(1, dist) * spread);
+      const b = clamp(Math.floor(order), 0, samples.length - 1);
+      buckets[b].push(mi);
+    }
+    r._colorBuckets = { buckets, rw };
+    r._colorBucketKey = key;
+    return r._colorBuckets;
+  }
+
+  revealBrushColorBuckets(r, target) {
+    if (!r._colorBuckets) return;
+    const buckets = r._colorBuckets.buckets;
+    const rw = r._colorBuckets.rw;
+    const p = r.rectPx;
+    const W = this.W;
+    const color = r.colorCrop;
+    const data = this.activeColorData;
+    const start = r._colorBucketCursor < 0 ? 0 : r._colorBucketCursor + 1;
+    for (let b = start; b <= target && b < buckets.length; b++) {
+      const list = buckets[b];
+      for (let j = 0; j < list.length; j++) {
+        const mi = list[j];
+        const x = mi % rw, y = (mi / rw) | 0;
+        const si = mi * 4, di = ((p.y + y) * W + (p.x + x)) * 4;
+        data[di] = color[si];
+        data[di + 1] = color[si + 1];
+        data[di + 2] = color[si + 2];
+        data[di + 3] = color[si + 3];
+      }
+    }
+    r._colorBucketCursor = Math.max(r._colorBucketCursor, target);
+    this.activeDirty = true;
+  }
+
   stampBrushAt(r, cx, cy) {
     const p = r.rectPx;
     const rw = p.w, rh = p.h;
@@ -3005,37 +3100,20 @@ class Engine {
     } else {
       const samples = r.brushSamples;
       if (!samples.length) return;
-      const useFill = this.opts.brushFill;
-      const trailN = useFill ? Math.max(1, Math.round(N * 0.55)) : N;
-      const trailProg = trailN <= 1 ? 1 : Math.min(fi, trailN - 1) / (trailN - 1);
-      const target = Math.round(trailProg * (samples.length - 1));
+      const prog = N <= 1 ? 1 : fi / (N - 1);
+      const target = Math.round(prog * (samples.length - 1));
 
+      // 笔刷仍然沿 ink 轨迹走，不额外做末尾蛇形扫
       for (let si = r.brushIdx + 1; si <= target; si++) {
         this.stampBrushAt(r, samples[si].x, samples[si].y);
       }
       r.brushIdx = Math.max(r.brushIdx, target);
 
-      if (!useFill || fi < trailN) {
-        r.tip = samples[target];
-        return;
+      // 颜色按最近笔迹点 + 距离延迟扩散：笔刷够不到的中心会在最近轨迹点经过时补上
+      if (this.opts.brushFill && r._colorBuckets) {
+        this.revealBrushColorBuckets(r, target);
       }
-
-      // 补扫阶段：先把 ink 轨迹走完，再用同一支笔蛇形补满所有色区
-      for (let si = r.brushIdx + 1; si < samples.length; si++) {
-        this.stampBrushAt(r, samples[si].x, samples[si].y);
-      }
-      r.brushIdx = samples.length - 1;
-      const fill = this.buildBrushFill(r);
-      if (!fill) {
-        r.tip = samples[samples.length - 1];
-        return;
-      }
-      const fN = Math.max(1, N - trailN);
-      const fp = fN <= 1 ? 1 : (fi - trailN) / (fN - 1);
-      const targetS = clamp(fp, 0, 1) * fill.len;
-      this.stampFillTo(r, targetS);
-      const pt = this.fillPointAt(fill, targetS);
-      r.tip = { x: r.rectPx.x + pt.x, y: r.rectPx.y + pt.y };
+      r.tip = samples[target];
     }
   }
 
@@ -3157,7 +3235,13 @@ class Engine {
     if (this.activeDirty) this.flushActiveColor();
     ctx.drawImage(this.activeColorCanvas, 0, 0);
 
-    if (t >= this.gazeStart) ctx.drawImage(this.fullColor, 0, 0);
+    if (t >= this.gazeStart) {
+      // 凝视段淡入完整图，避免一帧直接换成成品导致整张图突然加深
+      const u = clamp((t - this.gazeStart) / 350, 0, 1);
+      ctx.globalAlpha = u;
+      ctx.drawImage(this.fullColor, 0, 0);
+      ctx.globalAlpha = 1;
+    }
 
     this.drawDebug(ctx, t);
 
@@ -3359,7 +3443,7 @@ const DEFAULTS = {
   blocks: 18,
   brushRadius: 40,
   fillOnEnd: false,
-  brushFill: false,
+  brushFill: true,
   weights: '2:1',
   quality: '1280x720',
   showPen: true,
@@ -3377,7 +3461,7 @@ const params = {
   blocks: 18,
   brushRadius: 40,
   fillOnEnd: false,
-  brushFill: false,
+  brushFill: true,
   weights: '2:1',
   quality: '1280x720',
   showPen: true,
@@ -3665,7 +3749,7 @@ function updateUI(force) {
     const rr = engine.regions.find((r) => r.id === engine.activeColorId);
     $('resInfo').textContent = rr
       ? '笔刷：' + rr.label + ' · 半径 ' + params.brushRadius + 'px · 采样点 ' + rr.brushSamples.length +
-        ' · 补扫 ' + (params.brushFill ? '开' : '关')
+        ' · 近笔扩散 ' + (params.brushFill ? '开' : '关')
       : '笔刷：等待进入添彩段…';
   } else {
     $('resInfo').textContent = '阻力场：等待进入添彩段…';
