@@ -2010,6 +2010,7 @@ class Engine {
     r.strokedShapes = [];
     r.inkSamples = null;
     r.inkBuckets = null;
+    r._inkBucketKey = '';
     r.stampedCells = null;
     r.gridCols = 0;
 
@@ -2064,6 +2065,7 @@ class Engine {
     if (!r.brushSamples.length) r.brushSamples = [{ x: p.x + p.w / 2, y: p.y + p.h / 2 }];
 
     r.inkPathMode = actualMode;
+    if (!r.inkBuckets) this.ensureInkBuckets(r);
     r.totalInkLength = r.inkSamples.length;
     r.rasterInfo = {
       w: r.source.img.naturalWidth || Math.round(r.rect.w),
@@ -2518,6 +2520,65 @@ class Engine {
   }
 
   // ---- brush 补扫：沿 ink 轨迹刷完后，用同一支笔蛇形补满色区 ----
+  // ---- 普通路线也按最近笔迹种子显色：眼睛等小结构不会被漏掉，
+  //      也不会在结尾靠整层线稿补墨 ----
+  ensureInkBuckets(r) {
+    if (r.inkBuckets || !r.inkMask) return;
+    const key = this.W + 'x' + this.H + '|' + r.inkSamples.length + '|ink';
+    if (r._inkBucketKey === key && r.inkBuckets) return;
+    const W = this.W, H = this.H;
+    const samples = r.inkSamples;
+    const mask = r.inkMask;
+    if (!samples.length) return;
+    const cell = Math.max(2, Math.round(4 * this.S));
+    const cols = Math.ceil(W / cell), rows = Math.ceil(H / cell);
+    const seedOrder = new Int32Array(cols * rows).fill(-1);
+    const seedX = new Float32Array(cols * rows);
+    const seedY = new Float32Array(cols * rows);
+    const q = new Int32Array(cols * rows);
+    let head = 0, tail = 0;
+    for (let k = 0; k < samples.length; k++) {
+      const x = clamp(Math.round(samples[k].x), 0, W - 1);
+      const y = clamp(Math.round(samples[k].y), 0, H - 1);
+      const ci = ((y / cell) | 0) * cols + ((x / cell) | 0);
+      if (seedOrder[ci] >= 0) continue;
+      seedOrder[ci] = k;
+      seedX[ci] = x;
+      seedY[ci] = y;
+      q[tail++] = ci;
+    }
+    const N8 = [[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]];
+    while (head < tail) {
+      const cur = q[head++];
+      const r0 = (cur / cols) | 0, c0 = cur % cols;
+      for (let k = 0; k < 8; k++) {
+        const nr = r0 + N8[k][0], nc = c0 + N8[k][1];
+        if (nr < 0 || nc < 0 || nr >= rows || nc >= cols) continue;
+        const ni = nr * cols + nc;
+        if (seedOrder[ni] >= 0) continue;
+        seedOrder[ni] = seedOrder[cur];
+        seedX[ni] = seedX[cur];
+        seedY[ni] = seedY[cur];
+        q[tail++] = ni;
+      }
+    }
+    const spread = Math.max(0.6, (samples.length - 1) / 30 * 0.12);
+    const buckets = Array.from({ length: samples.length }, () => []);
+    for (let i = 0; i < W * H; i++) {
+      if (!mask[i]) continue;
+      const x = i % W, y = (i / W) | 0;
+      const ci = ((y / cell) | 0) * cols + ((x / cell) | 0);
+      const so = seedOrder[ci];
+      if (so < 0) continue;
+      const dist = Math.hypot(x - seedX[ci], y - seedY[ci]) / cell;
+      const order = Math.min(samples.length - 1, so + Math.min(1, dist) * spread);
+      const b = clamp(Math.floor(order), 0, samples.length - 1);
+      buckets[b].push(i);
+    }
+    r.inkBuckets = buckets;
+    r._inkBucketKey = key;
+  }
+
   // ---- 方案 B：颜色按最近笔迹点 + 距离延迟扩散，不在末尾蛇形补扫 ----
   ensureBrushColorBuckets(r) {
     const key = this.W + 'x' + this.H + '|' + r.brushSamples.length;
@@ -3235,13 +3296,8 @@ class Engine {
     if (this.activeDirty) this.flushActiveColor();
     ctx.drawImage(this.activeColorCanvas, 0, 0);
 
-    if (t >= this.gazeStart) {
-      // 凝视段淡入完整图，避免一帧直接换成成品导致整张图突然加深
-      const u = clamp((t - this.gazeStart) / 350, 0, 1);
-      ctx.globalAlpha = u;
-      ctx.drawImage(this.fullColor, 0, 0);
-      ctx.globalAlpha = 1;
-    }
+    // 凝视段保持最后一帧，不再用 fullColor 替换：
+    // 最终画面必须由上色阶段自己画出来，避免最后集体加深。
 
     this.drawDebug(ctx, t);
 
