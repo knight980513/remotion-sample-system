@@ -56,3 +56,12 @@
 - 文档1：`docs/map-highlight-city-localization.md`（800×772 两点校准 `x=1.3816*lng+500.34`）
 - 技能28：`skills/ceshi/animation/{api-explainer,apple-to-earth,carousel-lineart-timeline,continuous-svg-animation,flag-waving,flying-quotes,flying-text-effect,hand-drawn,irregular-edge-mask,knowledge-membrane,liquid-glass,love-hand-drawn-scene,potrace-to-handdrawn,slanted-entry,stickman-runner,svg-lineart-png-overlay,svg-stroke-width-design,vox-slideshow,whiteboard-sketch}.md`；`component/{agess-config,premium-glass-studio,ui-style-hub}.md`；`media/{ai-video-generators,png-to-svg-workflow}.md`；`remotion/library-catalog.md`；`render/remotion-export.md`；`style-analysis/workflow.md`；`workflow/whiteboard-pipeline.md`
 - 检索示例：需“手绘流程”读 `skills/ceshi/animation/hand-drawn.md`，需“3D旗帜”读 `skills/ceshi/animation/flag-waving.md`，需“导出”读 `skills/ceshi/render/remotion-export.md`。
+
+## 8. 回答格式（强制）
+
+每次回答必须包含「改动定位」和「具体改动」两部分：
+
+- **问题出在哪些代码**：列出文件路径，尽量带函数名/行号/关键常量；
+- **详细改了什么代码**：说明改了哪个字段、哪个分支、哪个 UI、哪个参数，不能只写“已优化”；
+- 多个文件就分条列，不要合并成一句；
+- 最后再写验证方式和需要用户验证什么。
