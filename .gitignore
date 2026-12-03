@@ -5,3 +5,13 @@ out/
 *.tmp
 *.tsbuildinfo
 备份/
+# 白板 App 构建产物（APK 超过 GitHub 单文件 100MB 限制）
+白板App/android/app/build/
+白板App/android/build/
+白板App/android/.gradle/
+白板App/dist/
+白板App/*.apk
+白板App/test-results/
+白板App/playwright-report/
+# 本地代理/编辑器状态
+.workbuddy/

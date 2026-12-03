@@ -1,0 +1,548 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Nib-Locked 手绘跟随动画（单时钟 + 像素级 Voronoi 显色）</title>
+<style>
+  :root{--bg:#0f1115;--panel:#191c23;--line:#333947;--text:#e8ebf2;--muted:#98a1b3;--accent:#ffd23f}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;line-height:1.6}
+  header{padding:20px;text-align:center;border-bottom:1px solid var(--line)}
+  h1{margin:0 0 6px;font-size:21px}
+  header p{margin:0;color:var(--muted);font-size:12px}
+  .wrap{max-width:980px;margin:0 auto;padding:18px}
+  .bar{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;align-items:center;margin-bottom:12px}
+  button,label.btn,select,input[type=number]{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:7px;padding:8px 13px;font-size:12px}
+  button:hover,label.btn:hover{border-color:var(--accent)}
+  button.primary{background:var(--accent);color:#1a1a1a;font-weight:600;border-color:var(--accent)}
+  input[type=file]{display:none}
+  input[type=number]{width:64px}
+  .lbl{font-size:12px;color:var(--muted)}
+  .status{text-align:center;font-size:12px;color:var(--accent);min-height:22px;margin-bottom:10px}
+  .stage{background:#fff;border-radius:10px;overflow:hidden;display:flex;justify-content:center}
+  canvas{display:block;max-width:100%;height:auto}
+  .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin-top:14px}
+  .stat{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px 12px;font-size:11px;color:var(--muted)}
+  .stat b{display:block;font-size:15px;color:var(--text)}
+  .note{margin-top:14px;background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:8px;padding:12px 16px;font-size:12px;color:var(--muted)}
+  code{background:#000;padding:1px 4px;border-radius:3px;color:#f6c177}
+</style>
+</head>
+<body>
+<header>
+  <h1>Nib-Locked 手绘跟随动画</h1>
+  <p>单一 route 时钟驱动笔尖与显色 · 像素级 Voronoi · 实体笔尖锚点 · 笔尖锁定 QA</p>
+</header>
+
+<div class="wrap">
+  <div class="bar">
+    <button class="primary" id="play">▶ 播放</button>
+    <button id="replay">↻ 重播</button>
+    <label class="btn">载入图片<input type="file" id="file" accept="image/*" /></label>
+    <span class="lbl">网格</span><input type="number" id="cell" value="3" min="2" max="16" />
+    <span class="lbl">墨线阈值</span><input type="number" id="ink" value="110" min="60" max="245" />
+    <span class="lbl">内容距离</span><input type="number" id="cdist" value="12" min="3" max="80" />
+    <span class="lbl">笔大小</span><input type="number" id="penSize" value="14" min="5" max="40" />
+    <label class="lbl"><input type="checkbox" id="direct" /> 直接上色</label>
+    <label class="lbl"><input type="checkbox" id="clean" checked /> 干净模式</label>
+    <button id="demo">内置示例</button>
+  </div>
+
+  <div class="status" id="status">准备中…</div>
+  <div class="stage"><canvas id="cv" width="720" height="540"></canvas></div>
+
+  <div class="stats">
+    <div class="stat">路径步数<b id="s-steps">-</b></div>
+    <div class="stat">笔迹组件<b id="s-comp">-</b></div>
+    <div class="stat">内容像素<b id="s-px">-</b></div>
+    <div class="stat">最大种子距离(px)<b id="s-dist">-</b></div>
+    <div class="stat">同步模式<b id="s-sync">nib-locked</b></div>
+    <div class="stat">时间滞后(帧)<b id="s-lag">≤0.2</b></div>
+  </div>
+
+  <div class="note">
+    流程：静帧 → 背景估计 → 墨线/内容双掩码 → 网格化 → Zhang-Suen 细化 → 8 连通 + 贪心排序 →
+    <b>带回溯的 DFS 完整路径</b> → 多源 Dijkstra 最近种子传播 → 像素级 Voronoi 显色时刻 →
+    笔尖锚点跟随同一 progress。<br />
+    关键：<b>手的位置和显色阈值都来自同一条 route 索引</b>；显色是像素级最近种子，不是方格或粗描边；
+    每个像素到归属种子的距离超限就拒绝渲染。<br />
+    手绘笔使用 <code>docs/assets/hand-marker.png</code>，运行时抠白底，笔尖归一化锚点 <code>[0.017, 0.006]</code>。
+  </div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  var cv = document.getElementById("cv"), ctx = cv.getContext("2d", { willReadFrequently: true });
+  var statusEl = document.getElementById("status");
+  var N8 = [[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]];
+
+  var S = {
+    w: cv.width, h: cv.height, src: null,
+    ink: null, content: null, bg: [255,255,255],
+    route: [], comps: 0,
+    lineOrder: null, colorOrder: null, seedDist: null,
+    lineBase: null, finalBase: null,
+    pen: null, penAnchor: [0.017, 0.006],
+    raf: 0, token: 0, running: false
+  };
+
+  function opt(id) { return parseFloat(document.getElementById(id).value); }
+  function directOn() { return document.getElementById("direct").checked; }
+  function clamp(v,a,b) { return v<a?a:(v>b?b:v); }
+
+  // ---------- 1. 载入并适配画布 ----------
+  function fitImage(img) {
+    var maxDim = 720;
+    var scale = Math.min(1, maxDim / Math.max(img.naturalWidth, img.naturalHeight));
+    var w = Math.round(img.naturalWidth * scale), h = Math.round(img.naturalHeight * scale);
+    cv.width = w; cv.height = h;
+    S.w = w; S.h = h;
+    var c = document.createElement("canvas"); c.width = w; c.height = h;
+    var x = c.getContext("2d", { willReadFrequently: true });
+    x.fillStyle = "#ffffff"; x.fillRect(0,0,w,h);
+    x.drawImage(img, 0, 0, w, h);
+    S.src = x.getImageData(0,0,w,h).data;
+  }
+
+  // ---------- 2. 背景估计 + 双掩码 ----------
+  function median(arr) { arr = arr.slice().sort(function(a,b){return a-b;}); return arr[arr.length>>1]; }
+  function buildMasks(inkTh, contentDist) {
+    var w=S.w,h=S.h,n=w*h,src=S.src;
+    var border=[];
+    for (var x=0;x<w;x++){ border.push(src[x*4],src[x*4+1],src[x*4+2]); var bi=((h-1)*w+x)*4; border.push(src[bi],src[bi+1],src[bi+2]); }
+    for (var y=0;y<h;y++){ var li=(y*w)*4, ri=(y*w+w-1)*4; border.push(src[li],src[li+1],src[li+2],src[ri],src[ri+1],src[ri+2]); }
+    var bg=[0,0,0]; for (var k=0;k<3;k++){ var ch=[]; for(var i=k;i<border.length;i+=3) ch.push(border[i]); bg[k]=median(ch); }
+    S.bg=bg;
+    var bgGray=bg[0]*0.299+bg[1]*0.587+bg[2]*0.114;
+    var ink=new Uint8Array(n), content=new Uint8Array(n);
+    for (var p=0;p<n;p++) {
+      var i=p*4, r=src[i],g=src[i+1],b=src[i+2];
+      var gray=r*0.299+g*0.587+b*0.114;
+      var d=Math.sqrt((r-bg[0])**2+(g-bg[1])**2+(b-bg[2])**2);
+      ink[p]=(gray<Math.min(inkTh,bgGray-24) && d>10)?1:0;
+      content[p]=d>contentDist?1:0;
+    }
+    S.ink=ink; S.content=content;
+  }
+
+  // ---------- 3. 网格化 + Zhang-Suen ----------
+  function gridCounts(mask, cell) {
+    var rows=Math.ceil(S.h/cell), cols=Math.ceil(S.w/cell), out=new Uint16Array(rows*cols);
+    for (var y=0;y<S.h;y++){ var gy=(y/cell)|0;
+      for (var x=0;x<S.w;x++){ if(mask[y*S.w+x]) out[gy*cols+((x/cell)|0)]++; }
+    }
+    return {a:out,rows:rows,cols:cols};
+  }
+  function thinGrid(active, rows, cols) {
+    var s=Uint8Array.from(active);
+    for (var it=0;it<100;it++) {
+      var removed=0;
+      for (var sub=0; sub<2; sub++) {
+        var del=[];
+        for (var r=1;r<rows-1;r++) for (var c=1;c<cols-1;c++) {
+          var idx=r*cols+c; if(!s[idx]) continue;
+          var nb=[s[(r-1)*cols+c],s[(r-1)*cols+c+1],s[r*cols+c+1],s[(r+1)*cols+c+1],
+                  s[(r+1)*cols+c],s[(r+1)*cols+c-1],s[r*cols+c-1],s[(r-1)*cols+c-1]];
+          var cnt=nb.reduce(function(a,b){return a+b;},0);
+          if(cnt<2||cnt>6) continue;
+          var tr=0; for(var i=0;i<8;i++) if(nb[i]===0&&nb[(i+1)%8]===1) tr++;
+          if(tr!==1) continue;
+          var ok = sub===0 ? (!nb[0]*nb[2]*nb[4] && !nb[2]*nb[4]*nb[6])
+                           : (!nb[0]*nb[2]*nb[6] && !nb[0]*nb[4]*nb[6]);
+          if(ok) del.push(idx);
+        }
+        for(var d=0;d<del.length;d++){ s[del[d]]=0; removed++; }
+      }
+      if(!removed) break;
+    }
+    return s;
+  }
+
+  // ---------- 4. 连通组件 + 贪心排序 + 带回溯 DFS ----------
+  function components(active, rows, cols) {
+    var seen=new Uint8Array(rows*cols), out=[];
+    for (var i=0;i<active.length;i++) {
+      if(!active[i]||seen[i]) continue;
+      var q=[i], comp=[]; seen[i]=1;
+      while(q.length) {
+        var cur=q.pop(); comp.push(cur);
+        var r=(cur/cols)|0, c=cur%cols;
+        for(var k=0;k<8;k++){
+          var nr=r+N8[k][0], nc=c+N8[k][1];
+          if(nr<0||nc<0||nr>=rows||nc>=cols) continue;
+          var ni=nr*cols+nc;
+          if(active[ni]&&!seen[ni]){ seen[ni]=1; q.push(ni); }
+        }
+      }
+      out.push(comp);
+    }
+    return out;
+  }
+  // 干净模式：剔除空白区域里孤立的小碎线，保留密集主体里的小细节
+  function filterClutter(parts, contActive, rows, cols) {
+    var owner=new Int32Array(rows*cols).fill(-1);
+    var maxSize=0;
+    parts.forEach(function(comp,i){
+      if(comp.length>maxSize) maxSize=comp.length;
+      comp.forEach(function(idx){ owner[idx]=i; });
+    });
+    var keepSize=Math.max(15, Math.round(maxSize*0.12));
+    var kept=[];
+    parts.forEach(function(comp,i){
+      var size=comp.length;
+      if(size>=keepSize){ kept.push(comp); return; }
+      // 小组件：若周围有别的组件，说明是主体细节，保留；否则是空白处的碎线
+      var cr=0, cc=0;
+      comp.forEach(function(idx){ cr+=((idx/cols)|0); cc+=(idx%cols); });
+      cr/=size; cc/=size;
+      var neighbors=0;
+      for(var dr=-10;dr<=10;dr+=2) for(var dc=-10;dc<=10;dc+=2){
+        var r=Math.round(cr+dr), c=Math.round(cc+dc);
+        if(r<0||c<0||r>=rows||c>=cols) continue;
+        var idx=r*cols+c;
+        if(owner[idx]>=0 && owner[idx]!==i) neighbors++;
+      }
+      if(neighbors>=10) kept.push(comp);
+    });
+    return kept.length ? kept : parts; // 全被滤掉则保留原样，避免空结果
+  }
+
+  function dfsRoute(comp, start, rows, cols) {
+    var set=new Set(comp), visited=new Set([start]), route=[start];
+    var adj=function(idx){ var r=(idx/cols)|0,c=idx%cols,res=[];
+      for(var k=0;k<8;k++){ var nr=r+N8[k][0],nc=c+N8[k][1];
+        if(nr<0||nc<0||nr>=rows||nc>=cols) continue;
+        var ni=nr*cols+nc; if(set.has(ni)) res.push(ni); }
+      res.sort(function(a,b){return a-b;}); return res; };
+    var stack=[{cur:start, nb:adj(start), i:0}];
+    while(stack.length) {
+      var top=stack[stack.length-1];
+      if(top.i>=top.nb.length) {
+        stack.pop();
+        if(stack.length) route.push(stack[stack.length-1].cur); // ★回溯再次写入
+        continue;
+      }
+      var cand=top.nb[top.i++];
+      if(visited.has(cand)) continue;
+      visited.add(cand); route.push(cand);
+      stack.push({cur:cand, nb:adj(cand), i:0});
+    }
+    return route;
+  }
+
+  // 干净模式：从端点到分叉点整条剪掉短分支（贴着主体的小竖线/毛刺）
+  function pruneShortBranches(active, rows, cols, maxLen) {
+    var s = Uint8Array.from(active);
+    function nbs(idx) {
+      var r=(idx/cols)|0, c=idx%cols, out=[];
+      for (var k=0;k<8;k++){
+        var nr=r+N8[k][0], nc=c+N8[k][1];
+        if(nr>=0&&nc>=0&&nr<rows&&nc<cols&&s[nr*cols+nc]) out.push(nr*cols+nc);
+      }
+      return out;
+    }
+    var again=true;
+    while (again) {
+      again=false;
+      for (var idx=0; idx<s.length; idx++) {
+        if(!s[idx]) continue;
+        var first=nbs(idx);
+        if(first.length>1) continue;              // 不是端点
+        var path=[idx], prev=-1, cur=idx;
+        while (true) {
+          var ns=nbs(cur).filter(function(n){return n!==prev;});
+          if(ns.length===0) break;                // 死路
+          if(ns.length>1) break;                  // 到分叉点，保留
+          var next=ns[0];
+          if(path.length>=maxLen) { path=[]; break; } // 太长，保留
+          path.push(next); prev=cur; cur=next;
+        }
+        if(path.length>0 && path.length<=maxLen) {
+          path.forEach(function(i){ s[i]=0; });
+          again=true;
+        }
+      }
+    }
+    return s;
+  }
+
+  // 轻度平滑 route 坐标：只改显示坐标，不改格子索引与种子映射
+  function smoothRouteXY(route, iters) {
+    var r = route;
+    for (var it=0; it<iters; it++) {
+      var out = new Array(r.length);
+      for (var i=0; i<r.length; i++) {
+        if (i===0 || i===r.length-1) { out[i] = r[i]; continue; }
+        var a=r[i-1], b=r[i], c=r[i+1];
+        out[i] = { x:a.x*0.25+b.x*0.5+c.x*0.25, y:a.y*0.25+b.y*0.5+c.y*0.25, c:b.c };
+      }
+      r = out;
+    }
+    return r;
+  }
+
+  // ---------- 5. 最小堆 ----------
+  function Heap(){ this.a=[]; }
+  Heap.prototype.push=function(item){ var a=this.a;a.push(item);var i=a.length-1;
+    while(i>0){ var p=(i-1)>>1; if(a[p][0]<=item[0]) break; a[i]=a[p]; i=p; } a[i]=item; };
+  Heap.prototype.pop=function(){ var a=this.a,top=a[0],last=a.pop();
+    if(a.length){ var i=0; while(true){ var l=2*i+1,r=l+1,m=i;
+      if(l<a.length&&a[l][0]<a[m][0]) m=l; if(r<a.length&&a[r][0]<a[m][0]) m=r;
+      if(m===i) break; var t=a[i];a[i]=a[m];a[m]=t;i=m; } a[i]=last; }
+    return top; };
+
+  // ---------- 6. 多源 Dijkstra 最近种子传播 ----------
+  function propagate(seedOrder, active, rows, cols) {
+    var n=rows*cols, INF=0x7fffffff;
+    var dist=new Int32Array(n).fill(INF), order=new Int32Array(n).fill(INF);
+    var sr=new Int32Array(n).fill(-1), sc=new Int32Array(n).fill(-1);
+    var heap=new Heap();
+    for(var i=0;i<n;i++) if(seedOrder[i]>=0){
+      dist[i]=0; order[i]=seedOrder[i]; sr[i]=(i/cols)|0; sc[i]=i%cols;
+      heap.push([0,order[i],i]);
+    }
+    while(heap.a.length){
+      var it=heap.pop(), d=it[0], idx=it[2];
+      if(d!==dist[idx]||order[idx]!==it[1]) continue;
+      var r=(idx/cols)|0,c=idx%cols;
+      for(var k=0;k<8;k++){
+        var nr=r+N8[k][0],nc=c+N8[k][1];
+        if(nr<0||nc<0||nr>=rows||nc>=cols) continue;
+        var ni=nr*cols+nc;
+        var nd=d+((N8[k][0]&&N8[k][1])?14:10);
+        if(nd<dist[ni]||(nd===dist[ni]&&it[1]<order[ni])){
+          dist[ni]=nd; order[ni]=it[1]; sr[ni]=sr[idx]; sc[ni]=sc[idx];
+          heap.push([nd,it[1],ni]);
+        }
+      }
+    }
+    return {order:order, sr:sr, sc:sc, dist:dist};
+  }
+
+  // ---------- 7. 像素级 Voronoi 显色时刻 ----------
+  function shiftGrid(arr, dr, dc, rows, cols) {
+    var out=new Int32Array(rows*cols).fill(-1);
+    for(var r=0;r<rows;r++) for(var c=0;c<cols;c++){
+      var sr=r-dr, sc=c-dc;
+      if(sr>=0&&sr<rows&&sc>=0&&sc<cols) out[r*cols+c]=arr[sr*cols+sc];
+    }
+    return out;
+  }
+  function expand(arr, cell, rows, cols) {
+    var out=new Int32Array(S.w*S.h);
+    for(var y=0;y<S.h;y++){ var gy=Math.min(rows-1,(y/cell)|0), base=gy*cols;
+      for(var x=0;x<S.w;x++) out[y*S.w+x]=arr[base+Math.min(cols-1,(x/cell)|0)]; }
+    return out;
+  }
+  function pixelOrder(plan, cell, rows, cols, spread) {
+    var w=S.w,h=S.h,n=w*h, bestD=new Float32Array(n).fill(1e12), bestO=new Int32Array(n).fill(-1);
+    var py=new Int32Array(h); for(var y=0;y<h;y++) py[y]=y;
+    for(var dr=-1;dr<=1;dr++) for(var dc=-1;dc<=1;dc++) {
+      var o=expand(shiftGrid(plan.order,dr,dc,rows,cols),cell,rows,cols);
+      var sr=expand(shiftGrid(plan.sr,dr,dc,rows,cols),cell,rows,cols);
+      var sc=expand(shiftGrid(plan.sc,dr,dc,rows,cols),cell,rows,cols);
+      for(var y=0;y<h;y++) for(var x=0;x<w;x++) {
+        var i=y*w+x, oo=o[i], sy=sr[i], sx=sc[i];
+        if(oo<0||sy<0||sx<0) continue;
+        var cy=Math.min(h-1,sy*cell+(cell>>1)), cx=Math.min(w-1,sx*cell+(cell>>1));
+        var dy=y-cy, dx=x-cx, d=dy*dy+dx*dx;
+        if(d<bestD[i]||(d===bestD[i]&&(bestO[i]<0||oo<bestO[i]))){ bestD[i]=d; bestO[i]=oo; }
+      }
+    }
+    var smooth=new Float32Array(n), sd=new Float32Array(n);
+    var maxO=0; for(var i=0;i<n;i++) if(bestO[i]>maxO) maxO=bestO[i];
+    for(var i=0;i<n;i++){
+      var o=bestO[i]; if(o<0){ o=maxO; } // 无种子的像素留到最后，避免一开局就冒出来
+      var delay=spread>0 ? Math.min(1,Math.sqrt(bestD[i])/cell)*spread : 0;
+      smooth[i]=Math.min(maxO, o+Math.min(delay, Math.max(0,maxO-o)));
+      sd[i]=Math.sqrt(bestD[i]);
+    }
+    return {order:smooth, sd:sd, maxO:maxO};
+  }
+
+  // ---------- 8. 规划整场 ----------
+  function buildPlan() {
+    var cell=opt("cell"), inkTh=opt("ink"), cd=opt("cdist");
+    buildMasks(inkTh, cd);
+    var inkG=gridCounts(S.ink,cell), contG=gridCounts(S.content,cell);
+    var rows=inkG.rows, cols=inkG.cols;
+    var inkActive=new Uint8Array(rows*cols), contActive=new Uint8Array(rows*cols);
+    for(var i=0;i<inkActive.length;i++){
+      inkActive[i]=inkG.a[i]>=Math.max(2,cell>>1)?1:0;
+      contActive[i]=contG.a[i]>=Math.max(3,cell)?1:0;
+    }
+    if(!inkActive.some(function(v){return v;})) inkActive=Uint8Array.from(contActive);
+    var routeActive=thinGrid(inkActive,rows,cols);
+    if(document.getElementById("clean").checked){
+      routeActive=pruneShortBranches(routeActive,rows,cols,10); // 整条剪掉贴着主体的短毛刺
+    }
+    if(directOn()){ /* 直接上色：内容掩码也参与路径 */
+      var thin=thinGrid(contActive,rows,cols);
+      for(var i=0;i<routeActive.length;i++) if(thin[i]) routeActive[i]=1;
+    }
+    var parts=components(routeActive,rows,cols);
+    if(document.getElementById("clean").checked) parts=filterClutter(parts,contActive,rows,cols);
+    parts.sort(function(a,b){return a.length-b.length;});
+    var remaining=parts.slice(), ordered=[], cur=0;
+    while(remaining.length){
+      var bi=0,bd=1e12;
+      for(var i=0;i<remaining.length;i++){
+        var p=remaining[i], d=1e12;
+        for(var j=0;j<p.length;j++){ var r=(p[j]/cols)|0,c=p[j]%cols; var dd=r*r+c*c; if(dd<d)d=dd; }
+        if(d<bd){bd=d;bi=i;}
+      }
+      var chosen=remaining.splice(bi,1)[0];
+      chosen.sort(function(a,b){ var ra=(a/cols)|0,ca=a%cols,rb=(b/cols)|0,cb=b%cols; return (ra-rb)||(ca-cb); });
+      ordered.push(chosen);
+    }
+    var route=[], seedOrder=new Int32Array(rows*cols).fill(-1);
+    ordered.forEach(function(comp,ci){
+      var r=dfsRoute(comp,comp[0],rows,cols);
+      r.forEach(function(idx,step){
+        if(seedOrder[idx]<0) seedOrder[idx]=route.length;
+        route.push({x:Math.min(S.w-1,(idx%cols)*cell+(cell>>1)), y:Math.min(S.h-1,((idx/cols)|0)*cell+(cell>>1)), c:ci});
+      });
+    });
+    route = smoothRouteXY(route, 2); // 去掉网格折线的锯齿，笔与墨线仍共用同一 route
+    var linePlan=propagate(seedOrder,inkActive,rows,cols);
+    var colorPlan=propagate(seedOrder,contActive,rows,cols);
+    var stepsPerFrame=Math.max(1,(route.length-1)/30);
+    var spread=stepsPerFrame*0.12;
+    var L=pixelOrder(linePlan,cell,rows,cols,spread);
+    var C=pixelOrder(colorPlan,cell,rows,cols,spread);
+    // jitter 固定种子
+    var rng=1234567, jitter=new Float32Array(S.w*S.h);
+    for(var i=0;i<jitter.length;i++){ rng=(rng*1103515245+12345)&0x7fffffff; jitter[i]=(rng/0x7fffffff)*stepsPerFrame*0.08; }
+    for(var i=0;i<jitter.length;i++){ L.order[i]+=jitter[i]; C.order[i]+=jitter[i]; }
+
+    var maxDist=0;
+    for(var i=0;i<S.w*S.h;i++) if(S.content[i]&&C.sd[i]>maxDist) maxDist=C.sd[i];
+    var limit=Math.max(22,Math.round(S.w*0.014));
+    document.getElementById("s-steps").textContent=route.length;
+    document.getElementById("s-comp").textContent=ordered.length;
+    document.getElementById("s-px").textContent=S.content.reduce(function(a,b){return a+b;},0).toLocaleString();
+    document.getElementById("s-dist").textContent=maxDist.toFixed(1)+" / "+limit;
+    document.getElementById("s-dist").style.color=maxDist>limit?"#ff6b6b":"#4dd0e1";
+
+    // 预计算两帧底
+    var n=S.w*S.h, base=new Uint8ClampedArray(n*4), fin=new Uint8ClampedArray(n*4);
+    for(var i=0;i<n;i++){
+      var si=i*4;
+      if(S.content[i]){
+        base[si]=S.bg[0];base[si+1]=S.bg[1];base[si+2]=S.bg[2];base[si+3]=255;
+      }else{
+        base[si]=S.src[si];base[si+1]=S.src[si+1];base[si+2]=S.src[si+2];base[si+3]=255;
+      }
+      fin[si]=S.src[si];fin[si+1]=S.src[si+1];fin[si+2]=S.src[si+2];fin[si+3]=255;
+    }
+    S.lineOrder=L.order; S.colorOrder=C.order; S.lineBase=base; S.finalBase=fin;
+    S.route=route; S.seedLimit=limit; S.maxDist=maxDist;
+    statusEl.textContent="规划完成："+route.length+" 步 · "+ordered.length+" 组件 · 点播放";
+  }
+
+  // ---------- 9. 手绘笔素材（抠白底 + 锚点） ----------
+  function preparePen() {
+    var im=new Image();
+    im.onload=function(){
+      var w=im.width,h=im.height;
+      var c=document.createElement("canvas");c.width=w;c.height=h;
+      var x=c.getContext("2d",{willReadFrequently:true});x.drawImage(im,0,0);
+      var d=x.getImageData(0,0,w,h), p=d.data;
+      var vis=new Uint8Array(w*h),st=[];
+      for(var i=0;i<w;i++){st.push(i);st.push((h-1)*w+i);} for(var j=0;j<h;j++){st.push(j*w);st.push(j*w+w-1);}
+      function bg(i){var r=p[i],g=p[i+1],b=p[i+2],l=.299*r+.587*g+.114*b,mx=Math.max(r,g,b),mn=Math.min(r,g,b);return l>232&&(mx-mn)<20;}
+      while(st.length){var k=st.pop();if(k<0||k>=w*h||vis[k])continue;vis[k]=1;if(!bg(k*4))continue;p[k*4+3]=0;
+        var px=k%w,py=(k/w)|0; if(px>0)st.push(k-1);if(px<w-1)st.push(k+1);if(py>0)st.push(k-w);if(py<h-1)st.push(k+w);}
+      x.putImageData(d,0,0);
+      S.pen=c;
+    };
+    im.src="assets/hand-marker.png";
+  }
+
+  // ---------- 10. 逐帧渲染 ----------
+  function drawFrame(phase, progress) {
+    progress = clamp(progress, 0, 1);
+    var w=S.w,h=S.h,n=w*h, out=ctx.createImageData(w,h), od=out.data;
+    var threshold=progress*Math.max(0,S.route.length-1);
+    var base=phase==="hold"?S.finalBase:S.lineBase;
+    od.set(base);
+    var src=S.src, ink=S.ink, lo=S.lineOrder, co=S.colorOrder, direct=directOn();
+    for(var i=0;i<n;i++){
+      if(!S.content[i]) continue;
+      var si=i*4;
+      if(phase==="draw"){
+        if(direct){ if(co[i]<=threshold){od[si]=src[si];od[si+1]=src[si+1];od[si+2]=src[si+2];} }
+        else if(ink[i]&&lo[i]<=threshold){ od[si]=Math.min(src[si],35);od[si+1]=Math.min(src[si+1],35);od[si+2]=Math.min(src[si+2],35); }
+      }else if(phase==="color"){
+        if(ink[i]){ od[si]=Math.min(src[si],35);od[si+1]=Math.min(src[si+1],35);od[si+2]=Math.min(src[si+2],35); }
+        if(co[i]<=threshold){ od[si]=src[si];od[si+1]=src[si+1];od[si+2]=src[si+2]; }
+      }
+    }
+    ctx.putImageData(out,0,0);
+    // 笔尖：亚像素插值，不再在网格中心之间跳格
+    if(phase!=="hold"&&S.route.length){
+      var r=S.route, fi=progress*(r.length-1);
+      var i0=Math.min(r.length-1,Math.floor(fi)), i1=Math.min(r.length-1,i0+1), f=fi-i0;
+      var a=r[i0], b=r[i1];
+      var px=a.x+(b.x-a.x)*f, py=a.y+(b.y-a.y)*f;
+
+      // 与原仓库一致：不画任何几何线条，墨线由像素级显色自然生长
+      // （canvas 画线会在组件/回溯处产生多余连线，故移除）
+
+      if(S.pen){
+        var pw=Math.max(60, Math.round(S.w*opt("penSize")/100));
+        var ph=Math.round(S.pen.height*pw/S.pen.width);
+        ctx.drawImage(S.pen, px-S.penAnchor[0]*pw, py-S.penAnchor[1]*ph, pw, ph);
+      }
+    }
+  }
+
+  function play() {
+    cancelAnimationFrame(S.raf); S.token++;
+    var token=S.token, t0=performance.now();
+    var drawMs=2600, colorMs=2400, holdMs=900, total=drawMs+colorMs+holdMs;
+    function frame(now){
+      if(token!==S.token) return;
+      var t=now-t0;
+      if(t<drawMs){ statusEl.textContent="① 描线中（笔尖锁定）"; drawFrame("draw",t/drawMs); }
+      else if(t<drawMs+colorMs){ statusEl.textContent="② 沿同一路径上色中（笔尖锁定）"; drawFrame("color",(t-drawMs)/colorMs); }
+      else if(t<total){ statusEl.textContent="③ 无手完整定格"; drawFrame("hold",1); }
+      else { statusEl.textContent="完成"; drawFrame("hold",1); return; }
+      S.raf=requestAnimationFrame(frame);
+    }
+    S.raf=requestAnimationFrame(frame);
+  }
+
+  // ---------- 11. 交互 ----------
+  document.getElementById("play").onclick=play;
+  document.getElementById("replay").onclick=play;
+  document.getElementById("file").onchange=function(e){
+    var f=e.target.files[0]; if(!f) return;
+    var im=new Image();
+    im.onload=function(){ fitImage(im); buildPlan(); };
+    im.src=URL.createObjectURL(f);
+  };
+  document.getElementById("demo").onclick=function(){
+    var c=document.createElement("canvas"); c.width=720;c.height=540;
+    var x=c.getContext("2d"); x.fillStyle="#fff";x.fillRect(0,0,720,540);
+    x.fillStyle="#ffd23f"; x.beginPath(); x.ellipse(360,250,190,140,0,0,Math.PI*2); x.fill();
+    x.strokeStyle="#222"; x.lineWidth=7; x.stroke();
+    x.fillStyle="#4dd0e1"; x.beginPath(); x.arc(300,220,42,0,Math.PI*2); x.fill();
+    x.strokeStyle="#222"; x.stroke();
+    x.fillStyle="#ef476f"; x.beginPath(); x.arc(430,220,42,0,Math.PI*2); x.fill(); x.stroke();
+    x.strokeStyle="#222"; x.lineWidth=6; x.beginPath(); x.arc(365,270,80,0.15*Math.PI,0.85*Math.PI); x.stroke();
+    var im=new Image(); im.onload=function(){ fitImage(im); buildPlan(); }; im.src=c.toDataURL();
+  };
+  ["cell","ink","cdist","penSize","direct","clean"].forEach(function(id){
+    document.getElementById(id).onchange=function(){ if(S.src) buildPlan(); };
+  });
+
+  preparePen();
+  document.getElementById("demo").click();
+})();
+</script>
+</body>
+</html>

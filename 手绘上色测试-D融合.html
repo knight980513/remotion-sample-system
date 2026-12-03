@@ -1,0 +1,3752 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>手绘白板上色算法测试 · contour-wipe / brush</title>
+<style>
+  :root{
+    --bg:#141210;
+    --panel:#1d1a16;
+    --panel2:#24201b;
+    --line:#363028;
+    --text:#ece4d6;
+    --muted:#9c9182;
+    --accent:#d96c4f;
+    --accent2:#e8b44a;
+    --blue:#6e93b8;
+    --paper:#f5ebd7;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{
+    margin:0;
+    background:
+      radial-gradient(1200px 600px at 15% -10%, #2a241c 0%, transparent 55%),
+      var(--bg);
+    color:var(--text);
+    font-family:"PingFang SC","Microsoft YaHei","Segoe UI",system-ui,sans-serif;
+    font-size:13px;
+    overflow:hidden;
+  }
+  .app{
+    display:grid;
+    grid-template-columns:minmax(0,1fr) 386px;
+    gap:16px;
+    height:100vh;
+    padding:14px;
+  }
+  /* ---------------- 左侧舞台 ---------------- */
+  .stage-area{
+    display:flex;
+    flex-direction:column;
+    gap:12px;
+    min-width:0;
+    min-height:0;
+  }
+  .stage-head{
+    display:flex;
+    align-items:flex-end;
+    justify-content:space-between;
+    gap:16px;
+    padding:0 2px;
+  }
+  .brand{display:flex;align-items:center;gap:10px}
+  .brand .dot{
+    width:10px;height:10px;border-radius:50%;
+    background:var(--accent);
+    box-shadow:0 0 0 4px rgba(217,108,79,.15);
+  }
+  .brand h1{font-size:15px;margin:0;font-weight:600;letter-spacing:.04em}
+  .brand p{margin:2px 0 0;color:var(--muted);font-size:11px}
+  .head-meta{color:var(--muted);font-size:11px;text-align:right;line-height:1.7}
+  .head-meta b{color:var(--accent2);font-weight:600}
+
+  .stage-frame{
+    position:relative;
+    width:min(100%, calc((100vh - 232px) * 16 / 9));
+    aspect-ratio:16/9;
+    margin:0 auto;
+    border-radius:14px;
+    overflow:hidden;
+    background:#0c0b0a;
+    border:1px solid #3d352b;
+    box-shadow:0 24px 70px rgba(0,0,0,.55), inset 0 0 0 1px rgba(255,255,255,.03);
+  }
+  .stage-frame.dragover{
+    border-color:var(--accent);
+    box-shadow:0 0 0 3px rgba(217,108,79,.28), 0 24px 70px rgba(0,0,0,.55);
+  }
+  .stage-frame.dragover::after{
+    content:"松开即可导入图片";
+    position:absolute;inset:0;z-index:8;
+    display:flex;align-items:center;justify-content:center;
+    background:rgba(18,15,12,.58);
+    color:#fff;font-size:14px;letter-spacing:.08em;
+    border:2px dashed rgba(217,108,79,.95);
+    border-radius:14px;
+    pointer-events:none;
+  }
+  #stage{
+    display:block;
+    width:100%;
+    height:100%;
+  }
+  .stage-hud{
+    position:absolute;
+    left:12px;top:12px;
+    display:flex;align-items:center;gap:8px;
+    pointer-events:none;
+  }
+  .chip{
+    display:inline-flex;align-items:center;gap:6px;
+    padding:5px 9px;
+    border-radius:999px;
+    background:rgba(20,18,15,.74);
+    border:1px solid rgba(255,255,255,.09);
+    color:#e9e0d0;
+    font-size:11px;
+    backdrop-filter:blur(6px);
+  }
+  .chip .k{color:var(--muted)}
+  .chip.phase{background:rgba(217,108,79,.9);border-color:rgba(217,108,79,.9);color:#fff}
+  .stage-hud .sep{opacity:.25}
+
+  .transport{
+    width:min(100%, calc((100vh - 232px) * 16 / 9));
+    margin:0 auto;
+    background:var(--panel);
+    border:1px solid var(--line);
+    border-radius:12px;
+    padding:10px 12px 11px;
+    display:flex;
+    flex-direction:column;
+    gap:9px;
+  }
+  .timeline{
+    position:relative;
+    height:24px;
+    border-radius:6px;
+    background:#12100e;
+    overflow:hidden;
+    cursor:pointer;
+    border:1px solid #302a23;
+  }
+  #tlSegments{position:absolute;inset:0}
+  .seg{position:absolute;top:0;bottom:0;opacity:.9}
+  .seg.ink{background:#5e5344}
+  .seg.color{background:var(--accent)}
+  .seg.gap{background:#14110e}
+  .playhead{
+    position:absolute;top:-2px;bottom:-2px;width:2px;
+    background:#fff;
+    box-shadow:0 0 8px rgba(255,255,255,.6);
+    pointer-events:none;
+    transform:translateX(-1px);
+  }
+  .transport-row{display:flex;align-items:center;gap:8px}
+  .btn{
+    appearance:none;
+    border:1px solid var(--line);
+    background:var(--panel2);
+    color:var(--text);
+    border-radius:8px;
+    padding:7px 12px;
+    font-size:12px;
+    cursor:pointer;
+    line-height:1;
+    transition:background .15s,border-color .15s,transform .05s;
+    white-space:nowrap;
+  }
+  .btn:hover{background:#2e2922;border-color:#4a4034}
+  .btn:active{transform:translateY(1px)}
+  .btn.primary{
+    background:var(--accent);
+    border-color:var(--accent);
+    color:#fff;
+    font-weight:600;
+    min-width:78px;
+  }
+  .btn.primary:hover{background:#e07a5c}
+  .btn.ghost{background:transparent}
+  .btn.icon{padding:7px 9px;min-width:32px}
+  .spacer{flex:1}
+  .time{
+    font-variant-numeric:tabular-nums;
+    color:#cfc4b2;
+    font-size:12px;
+    letter-spacing:.02em;
+  }
+  .time b{color:#fff;font-weight:600}
+  .speed{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:11px}
+  .speed select,.panel select{
+    background:#16130f;border:1px solid var(--line);color:var(--text);
+    border-radius:7px;padding:5px 7px;font-size:11px;outline:none;
+  }
+  .scrub{
+    -webkit-appearance:none;appearance:none;
+    width:100%;height:4px;border-radius:99px;
+    background:#3a332a;outline:none;
+  }
+  .scrub::-webkit-slider-thumb{
+    -webkit-appearance:none;appearance:none;
+    width:14px;height:14px;border-radius:50%;
+    background:#fff;border:3px solid var(--accent);
+    cursor:pointer;box-shadow:0 0 0 3px rgba(217,108,79,.18);
+  }
+  .scrub::-moz-range-thumb{
+    width:12px;height:12px;border-radius:50%;background:#fff;
+    border:3px solid var(--accent);cursor:pointer;
+  }
+
+  /* ---------------- 右侧控制面板 ---------------- */
+  .panel{
+    background:linear-gradient(180deg,#211d18,#1a1713);
+    border:1px solid var(--line);
+    border-radius:14px;
+    overflow:auto;
+    padding:14px 14px 18px;
+    scrollbar-width:thin;
+    scrollbar-color:#4a4034 transparent;
+  }
+  .panel::-webkit-scrollbar{width:8px}
+  .panel::-webkit-scrollbar-thumb{background:#40382d;border-radius:99px}
+  .section{
+    padding:12px 0 13px;
+    border-bottom:1px dashed #332c24;
+  }
+  .section:last-child{border-bottom:none;padding-bottom:4px}
+  .section h2{
+    margin:0 0 10px;
+    font-size:11px;
+    font-weight:600;
+    letter-spacing:.14em;
+    color:var(--muted);
+    text-transform:uppercase;
+    display:flex;align-items:center;gap:7px;
+  }
+  .section h2::before{
+    content:"";width:5px;height:5px;border-radius:50%;background:var(--accent);
+    opacity:.8;
+  }
+  .segmented{
+    display:grid;grid-template-columns:1fr 1fr;gap:6px;
+    padding:4px;background:#15120f;border:1px solid var(--line);border-radius:9px;
+  }
+  .segmented button{
+    appearance:none;border:none;background:transparent;color:var(--muted);
+    padding:8px 6px;border-radius:6px;cursor:pointer;font-size:12px;
+    font-family:inherit;line-height:1.2;transition:background .15s,color .15s;
+  }
+  .segmented button.active{
+    background:#332c23;color:#fff;box-shadow:inset 0 0 0 1px #4a4034;
+  }
+  .segmented button small{display:block;font-size:9px;opacity:.65;margin-top:2px;letter-spacing:.03em}
+  .hint{
+    color:var(--muted);font-size:11px;line-height:1.65;margin:8px 0 0;
+  }
+  .ctl{display:block;margin:10px 0 0}
+  .ctl .row{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+  .ctl label,.ctl .row span{font-size:11.5px;color:#cfc4b2}
+  .ctl b{color:var(--accent2);font-weight:600;font-variant-numeric:tabular-nums}
+  .ctl input[type=range]{
+    -webkit-appearance:none;appearance:none;
+    width:100%;height:3px;margin-top:8px;border-radius:99px;background:#3a332a;outline:none;
+  }
+  .ctl input[type=range]::-webkit-slider-thumb{
+    -webkit-appearance:none;appearance:none;width:12px;height:12px;border-radius:50%;
+    background:var(--accent2);cursor:pointer;box-shadow:0 0 0 3px rgba(232,180,74,.14);
+  }
+  .ctl input[type=range]::-moz-range-thumb{
+    width:11px;height:11px;border-radius:50%;background:var(--accent2);border:none;cursor:pointer;
+  }
+  .checks{display:grid;grid-template-columns:1fr 1fr;gap:6px 10px;margin-top:2px}
+  .chk{
+    display:flex;align-items:center;gap:7px;font-size:11.5px;color:#cfc4b2;
+    padding:5px 7px;border-radius:7px;background:#171410;border:1px solid #2c2620;
+    cursor:pointer;user-select:none;
+  }
+  .chk:hover{border-color:#443a2e}
+  .chk input{
+    appearance:none;-webkit-appearance:none;
+    width:14px;height:14px;border-radius:4px;border:1px solid #5a4d3c;
+    background:#0f0d0b;position:relative;cursor:pointer;flex:none;
+  }
+  .chk input:checked{background:var(--accent);border-color:var(--accent)}
+  .chk input:checked::after{
+    content:"";position:absolute;left:3px;top:0px;width:5px;height:9px;
+    border:solid #fff;border-width:0 2px 2px 0;transform:rotate(40deg);
+  }
+  .region-list{display:flex;flex-direction:column;gap:4px}
+  .region-row{
+    display:grid;grid-template-columns:20px minmax(0,1fr) 42px 54px;
+    align-items:center;gap:7px;
+    padding:5px 7px;border-radius:7px;background:#171410;border:1px solid #2a251f;
+    transition:border-color .2s,background .2s;
+  }
+  .region-row.active{border-color:rgba(217,108,79,.55);background:#221b16}
+  .region-row.done{opacity:.62}
+  .region-row .idx{
+    font-size:10px;color:var(--muted);text-align:center;font-variant-numeric:tabular-nums;
+  }
+  .region-row .nm{font-size:11.5px;color:#e4dbcb;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .region-row .st{font-size:10px;color:var(--muted);text-align:right}
+  .region-row.active .st{color:var(--accent2)}
+  .region-row .bar{height:3px;border-radius:99px;background:#2d2720;overflow:hidden}
+  .region-row .bar i{display:block;height:100%;width:0;background:var(--accent);border-radius:99px;transition:width .08s linear}
+  .formula{
+    font-family:"Cascadia Code",Consolas,monospace;
+    font-size:10.5px;line-height:1.8;color:#b9ac98;
+    background:#12100d;border:1px solid #2b251e;border-radius:8px;
+    padding:9px 10px;margin-top:9px;white-space:pre-wrap;
+  }
+  .formula em{color:var(--accent2);font-style:normal}
+  .res-info{
+    margin-top:8px;font-size:10.5px;color:var(--muted);
+    font-variant-numeric:tabular-nums;
+  }
+  .res-info b{color:var(--accent2)}
+  .note{font-size:10.5px;color:#8f8475;line-height:1.7;margin-top:10px}
+  .note a{color:var(--accent2);text-decoration:none}
+  .footer-line{display:flex;gap:8px;align-items:center;margin-top:9px}
+  .pill{
+    font-size:10px;color:#8f8475;border:1px solid #332c24;border-radius:999px;
+    padding:3px 8px;white-space:nowrap;
+  }
+  .legend{display:flex;gap:12px;flex-wrap:wrap;margin-top:8px;font-size:10.5px;color:var(--muted)}
+  .legend i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:4px;vertical-align:-1px}
+  @media (max-width: 1100px) and (min-width: 861px){
+    .app{grid-template-columns:minmax(0,1fr) 332px;padding:12px;gap:12px}
+    .panel{padding:12px 11px 16px}
+    .brand h1{font-size:14px}
+    .head-meta{display:none}
+  }
+  @media (max-width: 860px){
+    body{overflow:auto}
+    .app{grid-template-columns:1fr;height:auto;min-height:100vh}
+    .stage-frame,.transport{width:100%}
+    .panel{max-height:none}
+    .stage-area{min-height:auto}
+  }
+</style>
+</head>
+<body data-mode="contour">
+<div class="app">
+
+  <section class="stage-area">
+    <div class="stage-head">
+      <div class="brand">
+        <span class="dot"></span>
+        <div>
+          <h1>手绘白板上色算法测试</h1>
+          <p>geeklee/srt-whiteboard-animation · stream ink → color 的 JS 移植</p>
+        </div>
+      </div>
+      <div class="head-meta">
+        起笔 <b>ink</b> → 添彩 <b>color</b> → 凝视 <b>gaze</b><br>
+        纸张 #F5EBD7 · 分区串行 · 持久画布
+      </div>
+    </div>
+
+    <div class="stage-frame">
+      <canvas id="stage" width="1280" height="720"></canvas>
+      <div class="stage-hud">
+        <span class="chip phase" id="phaseChip">准备</span>
+        <span class="chip"><span class="k">区域</span><span id="hudRegion">—</span></span>
+        <span class="chip"><span class="k">模式</span><span id="hudMode">contour-wipe</span></span>
+      </div>
+    </div>
+
+    <div class="transport">
+      <div class="timeline" id="timeline" title="点击跳转">
+        <div id="tlSegments"></div>
+        <div class="playhead" id="playhead"></div>
+      </div>
+      <input class="scrub" id="scrub" type="range" min="0" max="100" step="1" value="0">
+      <div class="transport-row">
+        <button class="btn primary" id="playBtn">暂停</button>
+        <button class="btn ghost" id="restartBtn" title="R">重播</button>
+        <button class="btn icon" id="prevFrame" title="← 上一帧">◀</button>
+        <button class="btn icon" id="nextFrame" title="→ 下一帧">▶</button>
+        <div class="spacer"></div>
+        <span class="time"><b id="timeNow">00:00.0</b> / <span id="timeTotal">00:00.0</span></span>
+        <span class="time" style="color:#8f8475">f<span id="frameNow">0</span></span>
+        <div class="speed">
+          <span>速度</span>
+          <select id="speed">
+            <option value="0.5">0.5×</option>
+            <option value="1" selected>1×</option>
+            <option value="2">2×</option>
+            <option value="4">4×</option>
+          </select>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <aside class="panel" id="panel">
+    <div class="section">
+      <h2>素材</h2>
+      <div style="display:flex;gap:8px">
+        <button class="btn" id="importBtn" style="flex:1">导入图片</button>
+        <button class="btn ghost" id="restoreDemoBtn">示例场景</button>
+      </div>
+      <input id="imageInput" type="file" accept="image/*" hidden>
+      <p class="hint" id="imageInfo">当前：内置示例线稿（程序化生成）· 1280 × 720</p>
+      <div class="imported-only" hidden>
+        <div class="ctl">
+          <div class="row"><label for="inkPath">线稿路径</label></div>
+          <select id="inkPath" style="width:100%;margin-top:7px">
+            <option value="grid" selected>网格格中心（原版默认）</option>
+            <option value="skeleton">骨架追踪（更贴线，较慢）</option>
+          </select>
+        </div>
+        <div class="ctl">
+          <div class="row"><label for="inkC">墨迹灵敏度 C</label><b id="inkCVal">10</b></div>
+          <input id="inkC" type="range" min="2" max="40" step="1" value="10">
+        </div>
+        <div class="ctl">
+          <div class="row"><label for="importDur">作画时长（不含凝视）</label><b id="importDurVal">14.0s</b></div>
+          <input id="importDur" type="range" min="8" max="30" step="1" value="14">
+        </div>
+      </div>
+      <p class="hint">导入后走原版流水线：自适应阈值（C=10）→ 网格/骨架笔迹 → 笔尖逐段揭示 + 网格块填充 → 轮廓扫色 / 笔刷。白底自动透明露出纸张。也可以把图片直接拖进画布；导入图按单个区域处理。</p>
+    </div>
+
+    <div class="section">
+      <h2>上色算法</h2>
+      <div class="segmented" id="modeSwitch" style="grid-template-columns:repeat(3,1fr)">
+        <button data-mode="contour" class="active">轮廓扫色<small>contour-wipe</small></button>
+        <button data-mode="brush">笔刷涂色<small>brush / 可补扫</small></button>
+        <button data-mode="region">按色块涂满<small>新调度</small></button>
+      </div>
+
+      <div class="contour-only">
+        <div class="ctl">
+          <div class="row"><label for="decay">阻力衰减 wipe_decay</label><b id="decayVal">0.86</b></div>
+          <input id="decay" type="range" min="0.5" max="0.99" step="0.01" value="0.86">
+        </div>
+        <div class="ctl">
+          <div class="row"><label for="delay">轮廓延迟 wipe_delay_ratio</label><b id="delayVal">0.040</b></div>
+          <input id="delay" type="range" min="0" max="0.18" step="0.005" value="0.04">
+        </div>
+        <div class="ctl">
+          <div class="row"><label for="blocks">手部横扫趟数 wipe_blocks</label><b id="blocksVal">18</b></div>
+          <input id="blocks" type="range" min="1" max="40" step="1" value="18">
+        </div>
+        <p class="hint">颜色不沿笔画刷，而是自上而下推一道揭示前沿；前沿遇到墨线会被扣减像素，先卡在轮廓上再缓慢越过。把「轮廓延迟」调大，卡顿与线条下方的彩色阴影会更明显。</p>
+      </div>
+
+      <div class="brush-region-only" hidden>
+        <div class="ctl">
+          <div class="row"><label for="radius">笔刷半径 brush_radius</label><b id="radiusVal">40</b></div>
+          <input id="radius" type="range" min="8" max="120" step="1" value="40">
+        </div>
+      </div>
+
+      <div class="brush-only" hidden>
+        <label class="chk" style="margin-top:10px">
+          <input type="checkbox" id="brushFill" checked>
+          补扫空腔（推荐）
+        </label>
+        <label class="chk" style="margin-top:6px">
+          <input type="checkbox" id="fillOnEnd">
+          区域结束时补全颜色
+        </label>
+        <p class="hint">笔刷先沿 ink 轨迹回刷；勾选补扫后，再用同一支笔蛇形补满所有色区，所以月亮、猫身这类大色块中间不会留洞。关闭补扫就是原版 brush（会漏色），留作对照。</p>
+      </div>
+
+      <div class="region-only" hidden>
+        <div class="ctl">
+          <div class="row"><label for="blockTol">色块容差 blockTol</label><b id="blockTolVal">30</b></div>
+          <input id="blockTol" type="range" min="8" max="80" step="2" value="30">
+        </div>
+        <p class="hint">新调度，不是原版：非墨迹像素分色块 → 6 个横向分带、带内大块优先 → 块内蛇形扫，路径按弧长计时；每块结束补全，笔尖移到下一块才开始。笔刷半径同时决定行距。</p>
+      </div>
+
+      <div class="ctl">
+        <div class="row"><label for="weights">起笔 : 添彩 权重</label></div>
+        <select id="weights" style="width:100%;margin-top:7px">
+          <option value="1:1">1 : 1</option>
+          <option value="2:1" selected>2 : 1（仓库默认）</option>
+          <option value="3:1">3 : 1（更慢的上色）</option>
+          <option value="1:2">1 : 2（更快上色）</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="section">
+      <h2>画布与编排</h2>
+      <div class="ctl">
+        <div class="row"><label for="quality">渲染分辨率</label></div>
+        <select id="quality" style="width:100%;margin-top:7px">
+          <option value="1280x720" selected>1280 × 720（默认）</option>
+          <option value="960x540">960 × 540（更流畅）</option>
+          <option value="640x360">640 × 360（压力测试）</option>
+        </select>
+      </div>
+      <label class="chk" style="margin-top:10px">
+        <input type="checkbox" id="useLaterMask" checked>
+        扣除后续区域（allowed mask）
+      </label>
+      <p class="hint">仓库的遮罩不变量：当前区域的允许掩码 = 自身矩形 − 后续区域矩形 − protectedRegions。关闭后每个区域只按自身矩形裁剪，便于对比。</p>
+    </div>
+
+    <div class="section">
+      <h2>调试图层</h2>
+      <div class="checks">
+        <label class="chk"><input type="checkbox" id="dbgBoxes">区域框</label>
+        <label class="chk"><input type="checkbox" id="dbgMask">允许遮罩</label>
+        <label class="chk"><input type="checkbox" id="dbgRes">阻力场</label>
+        <label class="chk"><input type="checkbox" id="dbgFront">颜色前沿</label>
+        <label class="chk"><input type="checkbox" id="dbgPath">笔迹路径</label>
+        <label class="chk"><input type="checkbox" id="dbgBlocks">色块分割</label>
+        <label class="chk"><input type="checkbox" id="showPen" checked>笔尖</label>
+      </div>
+      <div class="res-info" id="resInfo">阻力场：等待进入添彩段…</div>
+      <div class="legend">
+        <span><i style="background:#5e5344"></i>起笔段</span>
+        <span><i style="background:#d96c4f"></i>添彩段</span>
+        <span><i style="background:#40382d"></i>区域间呼吸</span>
+      </div>
+    </div>
+
+    <div class="section">
+      <h2>区域时间线</h2>
+      <div class="region-list" id="regionList"></div>
+      <div class="footer-line">
+        <button class="btn ghost" id="defaultsBtn">恢复默认参数</button>
+        <div class="spacer"></div>
+        <button class="btn ghost" id="snapBtn">导出当前帧 PNG</button>
+      </div>
+    </div>
+
+    <div class="section">
+      <h2>算法速查</h2>
+      <div class="formula">揭示条件
+  <em>y ≤ lead + wave[x] − resistance · delayPx</em>
+
+阻力场（从墨线向下的因果衰减）
+  <em>res[y] = max(res[y], res[y−1] × wipe_decay)</em>
+
+前沿推进
+  lead = easeInOutSine(p) × (H + 2·delayPx) − delayPx</div>
+      <p class="note">
+        移植自 <a href="https://github.com/geeklee/srt-whiteboard-animation" target="_blank" rel="noreferrer">geeklee/srt-whiteboard-animation</a>
+        的 <code>scripts/stream_render.py</code>（contour-wipe 阻力场、brush 羽化圆盘）与
+        <code>scripts/render_stream_whiteboard.py</code>（allowed mask、区域串行、ink→color→gaze）。
+        线稿与配色为本页程序化生成的测试图，不含任何文字素材。
+      </p>
+      <p class="note" style="color:#7c7264">
+        快捷键：空格 播放/暂停 · ← → 逐帧 · R 重播 · Home/End 跳转。
+      </p>
+    </div>
+  </aside>
+</div>
+
+<script>
+(() => {
+'use strict';
+
+// ============================================================
+// 0. 常量与工具
+// ============================================================
+const BASE_W = 1280;
+const BASE_H = 720;
+const FPS = 60;
+const GAP = 110;          // 区域之间的呼吸（ms）
+const GAZE = 3000;        // 凝视段（ms，原版默认 3s）
+
+const C = {
+  ink: '#3a3a38',
+  sun: '#efc050',
+  ray: '#d9a33f',
+  cloud: '#e6edf3',
+  mtFar: '#c2d5e2',
+  mtNear: '#a7c0d3',
+  snow: '#f8f3e6',
+  wall: '#efdcb8',
+  roof: '#d96c4f',
+  door: '#9a6b4f',
+  window: '#7fa2c4',
+  chimney: '#c98b6b',
+  trunk: '#b08a62',
+  leaf1: '#8fa97c',
+  leaf2: '#7e9a6c',
+  path: '#e7d3ae',
+  stone: '#c4bcae',
+  bush: '#a9c39a',
+  grass: '#6d8a5f',
+  flowerRed: '#d96c4f',
+  flowerOrange: '#e8a23c',
+  flowerBlue: '#6e93b8',
+  flowerCream: '#f6e7c8',
+};
+
+const clamp = (v, a, b) => v < a ? a : (v > b ? b : v);
+const easeSine = (t) => -(Math.cos(Math.PI * clamp(t, 0, 1)) - 1) / 2;
+
+function mulberry32(seed) {
+  let a = seed >>> 0;
+  return function () {
+    a |= 0;
+    a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function makeCanvas(w, h) {
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  return c;
+}
+
+// ============================================================
+// 1. 手绘几何：确定性抖动 + 平滑 Path2D
+// ============================================================
+const P = (x, y) => ({ x, y });
+
+function ellipsePts(cx, cy, rx, ry, rot) {
+  const n = clamp(Math.round((rx + ry) * 0.55), 14, 64);
+  const pts = [];
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2;
+    const x = Math.cos(a) * rx;
+    const y = Math.sin(a) * ry;
+    if (rot) {
+      pts.push(P(cx + x * Math.cos(rot) - y * Math.sin(rot), cy + x * Math.sin(rot) + y * Math.cos(rot)));
+    } else {
+      pts.push(P(cx + x, cy + y));
+    }
+  }
+  return pts;
+}
+
+function arcPts(cx, cy, r, a0, a1, n) {
+  n = n || 24;
+  const pts = [];
+  for (let i = 0; i <= n; i++) {
+    const a = a0 + (a1 - a0) * (i / n);
+    pts.push(P(cx + Math.cos(a) * r, cy + Math.sin(a) * r));
+  }
+  return pts;
+}
+
+function bez(p0, p1, p2, p3, n) {
+  n = n || 24;
+  const pts = [];
+  for (let i = 0; i <= n; i++) {
+    const t = i / n;
+    const u = 1 - t;
+    const x = u * u * u * p0.x + 3 * u * u * t * p1.x + 3 * u * t * t * p2.x + t * t * t * p3.x;
+    const y = u * u * u * p0.y + 3 * u * u * t * p1.y + 3 * u * t * t * p2.y + t * t * t * p3.y;
+    pts.push(P(x, y));
+  }
+  return pts;
+}
+
+function rectPts(x, y, w, h) {
+  return [P(x, y), P(x + w, y), P(x + w, y + h), P(x, y + h)];
+}
+
+function rrectPts(x, y, w, h, r) {
+  const pts = [];
+  const corners = [
+    [x + w - r, y + r, -Math.PI / 2, 0],
+    [x + w - r, y + h - r, 0, Math.PI / 2],
+    [x + r, y + h - r, Math.PI / 2, Math.PI],
+    [x + r, y + r, Math.PI, Math.PI * 1.5],
+  ];
+  for (const [cx, cy, a0, a1] of corners) {
+    for (let k = 0; k < 4; k++) {
+      const a = a0 + (a1 - a0) * (k / 3);
+      pts.push(P(cx + Math.cos(a) * r, cy + Math.sin(a) * r));
+    }
+  }
+  return pts;
+}
+
+function blobPts(cx, cy, rx, ry, bumps, phase) {
+  const n = 56;
+  const pts = [];
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2;
+    const k = 1 + 0.10 * Math.sin(bumps * a + phase) + 0.05 * Math.sin(bumps * 2 * a + phase * 1.7);
+    pts.push(P(cx + Math.cos(a) * rx * k, cy + Math.sin(a) * ry * k));
+  }
+  return pts;
+}
+
+function cloudPts(cx, cy, w, h) {
+  return [
+    P(cx - w / 2, cy + h * 0.36),
+    P(cx - w * 0.44, cy + h * 0.02),
+    P(cx - w * 0.30, cy - h * 0.30),
+    P(cx - w * 0.09, cy - h * 0.44),
+    P(cx + w * 0.09, cy - h * 0.42),
+    P(cx + w * 0.25, cy - h * 0.24),
+    P(cx + w * 0.39, cy - h * 0.04),
+    P(cx + w * 0.49, cy + h * 0.10),
+    P(cx + w / 2, cy + h * 0.36),
+  ];
+}
+
+function jitterPts(pts, closed, amp, step, seed) {
+  const out = [];
+  const segCount = closed ? pts.length : pts.length - 1;
+  let dist = 0;
+  for (let i = 0; i < segCount; i++) {
+    const a = pts[i];
+    const b = pts[(i + 1) % pts.length];
+    const len = Math.hypot(b.x - a.x, b.y - a.y) || 0.0001;
+    const n = Math.max(1, Math.round(len / step));
+    const nx = -(b.y - a.y) / len;
+    const ny = (b.x - a.x) / len;
+    for (let k = 0; k < n; k++) {
+      const t = k / n;
+      const d = dist + len * t;
+      const off = (Math.sin(d * 0.043 + seed * 1.7) * 0.62 +
+                   Math.sin(d * 0.012 + seed * 4.3) * 0.38) * amp;
+      out.push(P(a.x + (b.x - a.x) * t + nx * off, a.y + (b.y - a.y) * t + ny * off));
+    }
+    dist += len;
+  }
+  if (closed) {
+    out.push(P(out[0].x, out[0].y));
+  } else {
+    const last = pts[pts.length - 1];
+    out.push(P(last.x, last.y));
+  }
+  return out;
+}
+
+function path2dFrom(pts, closed) {
+  const p = new Path2D();
+  if (!pts.length) return p;
+  p.moveTo(pts[0].x, pts[0].y);
+  if (pts.length === 2) {
+    p.lineTo(pts[1].x, pts[1].y);
+    return p;
+  }
+  for (let i = 1; i < pts.length - 1; i++) {
+    const mx = (pts[i].x + pts[i + 1].x) / 2;
+    const my = (pts[i].y + pts[i + 1].y) / 2;
+    p.quadraticCurveTo(pts[i].x, pts[i].y, mx, my);
+  }
+  p.lineTo(pts[pts.length - 1].x, pts[pts.length - 1].y);
+  if (closed) p.closePath();
+  return p;
+}
+
+function polyLength(pts) {
+  let len = 0;
+  for (let i = 1; i < pts.length; i++) {
+    len += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+  }
+  return len;
+}
+
+function pointAtLength(pts, d) {
+  if (!pts.length) return P(0, 0);
+  if (pts.length < 2) return pts[0];
+  let rem = d;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i];
+    const b = pts[i + 1];
+    const l = Math.hypot(b.x - a.x, b.y - a.y);
+    if (rem <= l && l > 0) {
+      const t = rem / l;
+      return P(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
+    }
+    rem -= l;
+  }
+  return pts[pts.length - 1];
+}
+
+function resamplePts(pts, step) {
+  const out = [];
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i];
+    const b = pts[i + 1];
+    const len = Math.hypot(b.x - a.x, b.y - a.y);
+    const n = Math.max(1, Math.ceil(len / step));
+    for (let k = 0; k < n; k++) {
+      const t = k / n;
+      out.push(P(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t));
+    }
+  }
+  const last = pts[pts.length - 1];
+  out.push(P(last.x, last.y));
+  return out;
+}
+
+let SEED = 1;
+function sh(pts, opts) {
+  opts = opts || {};
+  const closed = opts.closed !== false;
+  const jp = jitterPts(pts, closed, opts.amp == null ? 1.15 : opts.amp,
+                       opts.step == null ? 13 : opts.step, opts.seed == null ? (SEED++) : opts.seed);
+  return {
+    d: path2dFrom(jp, closed),
+    pts: jp,
+    length: polyLength(jp),
+    closed,
+    fill: opts.fill || null,
+    stroke: opts.stroke === null ? null : (opts.stroke || C.ink),
+    strokeColor: opts.strokeColor || null,
+    width: opts.width == null ? 2.4 : opts.width,
+  };
+}
+
+function grassTuft(x, y, seed, color) {
+  const out = [];
+  for (let i = -1; i <= 1; i++) {
+    out.push(sh([
+      P(x + i * 4, y),
+      P(x + i * 9, y - 15 - (i === 0 ? 6 : 0)),
+    ], { closed: false, seed: SEED++, width: 1.7, amp: 0.55, step: 7, strokeColor: color }));
+  }
+  return out;
+}
+
+function flower(x, y, color, seed) {
+  return [
+    sh([P(x, y), P(x + 2, y - 28)], { closed: false, seed: SEED++, width: 1.7, amp: 0.45, step: 8, strokeColor: C.grass }),
+    sh(ellipsePts(x + 2, y - 34, 9, 8), { fill: color, seed: SEED++, amp: 0.6, step: 6 }),
+    sh(ellipsePts(x + 2, y - 34, 3.2, 3.2), { fill: C.flowerCream, seed: SEED++, amp: 0.3, step: 5 }),
+  ];
+}
+
+// ============================================================
+// 2. 程序化测试场景：暖米黄纸 + 深灰线稿 + 少量红/橙/蓝
+// ============================================================
+function buildScene() {
+  SEED = 1;
+  const regions = [];
+
+  // ---------- 1. 太阳 ----------
+  const sun = [];
+  sun.push(sh(ellipsePts(1040, 168, 56, 56), { fill: C.sun, seed: SEED++, amp: 1.05, step: 8 }));
+  sun.push(sh(arcPts(1040, 168, 38, -2.55, -0.85), { closed: false, seed: SEED++, width: 2.1, amp: 0.6, strokeColor: C.ray }));
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2 + 0.25;
+    sun.push(sh([
+      P(1040 + Math.cos(a) * 72, 168 + Math.sin(a) * 72),
+      P(1040 + Math.cos(a) * 96, 168 + Math.sin(a) * 96),
+    ], { closed: false, seed: SEED++, width: 2.2, amp: 0.5, step: 16, strokeColor: C.ray }));
+  }
+  regions.push({ id: 'sun', label: '太阳', rect: { x: 910, y: 40, w: 264, h: 262 }, duration: 1600, shapes: sun });
+
+  // ---------- 2. 云与飞鸟 ----------
+  const cloud = [];
+  cloud.push(sh(cloudPts(330, 172, 214, 96), { fill: C.cloud, seed: SEED++, amp: 1.15, step: 12 }));
+  cloud.push(sh(cloudPts(492, 146, 116, 58), { fill: C.cloud, seed: SEED++, amp: 1.0, step: 11 }));
+  [[592, 112], [630, 134], [558, 142]].forEach(([x, y]) => {
+    cloud.push(sh([P(x - 13, y), P(x, y + 7), P(x + 13, y)], {
+      closed: false, seed: SEED++, width: 2.0, amp: 0.4, step: 9,
+    }));
+  });
+  regions.push({ id: 'cloud', label: '云与飞鸟', rect: { x: 175, y: 72, w: 470, h: 176 }, duration: 2300, shapes: cloud });
+
+  // ---------- 3. 远山 ----------
+  const mt = [];
+  mt.push(sh([P(58, 522), P(150, 404), P(255, 298), P(348, 412), P(455, 522)], {
+    fill: C.mtFar, seed: SEED++, amp: 1.5, step: 17,
+  }));
+  mt.push(sh([P(208, 362), P(255, 298), P(302, 362), P(288, 377), P(272, 362), P(255, 378), P(238, 362), P(222, 377)], {
+    fill: C.snow, seed: SEED++, amp: 0.9, step: 9,
+  }));
+  [[190, 470, 232, 438], [252, 480, 302, 444], [318, 470, 368, 438]].forEach(([x1, y1, x2, y2]) => {
+    mt.push(sh([P(x1, y1), P(x2, y2)], { closed: false, seed: SEED++, width: 1.5, amp: 0.4, step: 12 }));
+  });
+  mt.push(sh([P(360, 522), P(455, 412), P(512, 362), P(586, 444), P(655, 522)], {
+    fill: C.mtNear, seed: SEED++, amp: 1.5, step: 17,
+  }));
+  regions.push({ id: 'mountains', label: '远山', rect: { x: 36, y: 264, w: 632, h: 276 }, duration: 3200, shapes: mt });
+
+  // ---------- 4. 小屋 ----------
+  const house = [];
+  house.push(sh(bez(P(700, 553), P(775, 547), P(895, 558), P(1004, 552)), {
+    closed: false, seed: SEED++, width: 2.3, amp: 0.7,
+  }));
+  house.push(sh(rectPts(750, 436, 210, 117), { fill: C.wall, seed: SEED++, amp: 1.15, step: 13 }));
+  house.push(sh(rectPts(898, 368, 36, 52), { fill: C.chimney, seed: SEED++, amp: 0.9, step: 10 }));
+  house.push(sh([P(724, 440), P(855, 346), P(986, 440)], { fill: C.roof, seed: SEED++, amp: 1.1, step: 12 }));
+  house.push(sh([P(724, 440), P(986, 440)], { closed: false, seed: SEED++, width: 1.7, amp: 0.5, step: 12 }));
+  house.push(sh(rrectPts(830, 492, 56, 61, 6), { fill: C.door, seed: SEED++, amp: 0.85, step: 9 }));
+  house.push(sh(rectPts(774, 466, 38, 38), { fill: C.window, seed: SEED++, amp: 0.7, step: 7 }));
+  house.push(sh([P(793, 466), P(793, 504)], { closed: false, seed: SEED++, width: 1.5, amp: 0.3, step: 7 }));
+  house.push(sh([P(774, 485), P(812, 485)], { closed: false, seed: SEED++, width: 1.5, amp: 0.3, step: 7 }));
+  house.push(sh(arcPts(906, 344, 9, -3.0, -0.44), { closed: false, seed: SEED++, width: 1.7, amp: 0.45 }));
+  house.push(sh(arcPts(915, 328, 11, -3.0, -0.34), { closed: false, seed: SEED++, width: 1.7, amp: 0.45 }));
+  house.push(sh(arcPts(905, 310, 13, -3.0, -0.52), { closed: false, seed: SEED++, width: 1.7, amp: 0.45 }));
+  house.push(sh(ellipsePts(878, 523, 2.6, 2.6), { fill: C.door, seed: SEED++, amp: 0.2, step: 4 }));
+  regions.push({ id: 'house', label: '小屋', rect: { x: 682, y: 288, w: 340, h: 272 }, duration: 3600, shapes: house });
+
+  // ---------- 5. 树 ----------
+  const tree = [];
+  tree.push(sh(bez(P(1026, 553), P(1080, 547), P(1140, 558), P(1196, 552)), {
+    closed: false, seed: SEED++, width: 2.3, amp: 0.7,
+  }));
+  tree.push(sh([P(1090, 553), P(1083, 472), P(1099, 472), P(1107, 553)], {
+    fill: C.trunk, seed: SEED++, amp: 0.85, step: 9,
+  }));
+  tree.push(sh(blobPts(1095, 420, 64, 58, 7, 1.5), { fill: C.leaf1, seed: SEED++, amp: 1.35, step: 12 }));
+  tree.push(sh(blobPts(1068, 398, 38, 32, 6, 3.1), { fill: C.leaf2, seed: SEED++, amp: 1.1, step: 10 }));
+  tree.push(sh(ellipsePts(1110, 428, 7, 7), { fill: C.flowerRed, seed: SEED++, amp: 0.35, step: 5 }));
+  tree.push(...grassTuft(1052, 553, SEED, C.grass));
+  tree.push(...grassTuft(1138, 553, SEED, C.grass));
+  regions.push({ id: 'tree', label: '树', rect: { x: 1014, y: 300, w: 188, h: 272 }, duration: 2400, shapes: tree });
+
+  // ---------- 6. 小路与蘑菇 ----------
+  const path = [];
+  const left = bez(P(172, 712), P(244, 622), P(324, 585), P(468, 562), 22);
+  const right = bez(P(520, 590), P(420, 628), P(330, 676), P(292, 712), 22);
+  path.push(sh(left.concat(right), { fill: C.path, seed: SEED++, amp: 1.2, step: 13 }));
+  [[258, 662, 25, 12], [356, 636, 20, 10], [432, 610, 16, 8]].forEach(([x, y, rx, ry]) => {
+    path.push(sh(ellipsePts(x, y, rx, ry), { fill: C.stone, seed: SEED++, amp: 0.8, step: 8 }));
+  });
+  path.push(sh(rrectPts(225, 636, 8, 18, 3), { fill: C.snow, seed: SEED++, amp: 0.5, step: 6 }));
+  path.push(sh(ellipsePts(229, 632, 25, 14), { fill: C.roof, seed: SEED++, amp: 0.7, step: 7 }));
+  [[216, 628], [232, 636], [242, 624]].forEach(([x, y]) => {
+    path.push(sh(ellipsePts(x, y, 3.2, 3.2), { fill: C.snow, seed: SEED++, amp: 0.25, step: 4 }));
+  });
+  path.push(...grassTuft(198, 696, SEED, C.grass));
+  path.push(...grassTuft(512, 604, SEED, C.grass));
+  regions.push({ id: 'path', label: '小路与蘑菇', rect: { x: 126, y: 530, w: 530, h: 188 }, duration: 2600, shapes: path });
+
+  // ---------- 7. 草丛与花 ----------
+  const meadow = [];
+  meadow.push(sh(blobPts(740, 662, 60, 40, 6, 0.7), { fill: C.bush, seed: SEED++, amp: 1.2, step: 11 }));
+  meadow.push(sh(blobPts(875, 674, 70, 44, 7, 2.4), { fill: C.bush, seed: SEED++, amp: 1.3, step: 12 }));
+  meadow.push(sh(blobPts(985, 652, 48, 34, 6, 4.2), { fill: C.leaf2, seed: SEED++, amp: 1.1, step: 10 }));
+  meadow.push(...flower(800, 686, C.flowerRed, SEED));
+  meadow.push(...flower(940, 692, C.flowerBlue, SEED));
+  meadow.push(...flower(1042, 688, C.flowerOrange, SEED));
+  meadow.push(...grassTuft(690, 700, SEED, C.grass));
+  meadow.push(...grassTuft(892, 704, SEED, C.grass));
+  meadow.push(...grassTuft(1068, 702, SEED, C.grass));
+  regions.push({ id: 'meadow', label: '草丛与花', rect: { x: 646, y: 560, w: 464, h: 152 }, duration: 2200, shapes: meadow });
+
+  return regions;
+}
+
+// 导入图片：单区域、等比缩放居中，14s 作画 + 2s 凝视
+function buildImportedScene(source, c, pathMode) {
+  const maxW = 1180;
+  const maxH = 620;
+  const fit = Math.min(maxW / source.width, maxH / source.height);
+  const w = Math.max(1, source.width * fit);
+  const h = Math.max(1, source.height * fit);
+  return [{
+    kind: 'raster',
+    id: 'imported',
+    label: source.name || '导入图片',
+    rect: { x: (BASE_W - w) / 2, y: (BASE_H - h) / 2, w, h },
+    duration: source.duration || 14000,
+    shapes: [],
+    source: { img: source.img, c, pathMode },
+  }];
+}
+
+// ============================================================
+// 3. 引擎
+// ============================================================
+function toRectPx(rect, S) {
+  const x = Math.round(rect.x * S);
+  const y = Math.round(rect.y * S);
+  const x2 = Math.round((rect.x + rect.w) * S);
+  const y2 = Math.round((rect.y + rect.h) * S);
+  return { x, y, w: Math.max(1, x2 - x), h: Math.max(1, y2 - y) };
+}
+
+function maxFilter(src, rw, rh, r, axisX) {
+  const out = new Uint8Array(rw * rh);
+  if (axisX) {
+    for (let y = 0; y < rh; y++) {
+      const row = y * rw;
+      for (let x = 0; x < rw; x++) {
+        let m = 0;
+        const a = Math.max(0, x - r), b = Math.min(rw - 1, x + r);
+        for (let k = a; k <= b; k++) {
+          const v = src[row + k];
+          if (v > m) m = v;
+        }
+        out[row + x] = m;
+      }
+    }
+  } else {
+    for (let y = 0; y < rh; y++) {
+      const a = Math.max(0, y - r), b = Math.min(rh - 1, y + r);
+      for (let x = 0; x < rw; x++) {
+        let m = 0;
+        for (let k = a; k <= b; k++) {
+          const v = src[k * rw + x];
+          if (v > m) m = v;
+        }
+        out[y * rw + x] = m;
+      }
+    }
+  }
+  return out;
+}
+
+function dilateMask8(src, rw, rh, passes) {
+  let cur = src;
+  for (let p = 0; p < passes; p++) {
+    const out = new Uint8Array(rw * rh);
+    for (let y = 0; y < rh; y++) {
+      for (let x = 0; x < rw; x++) {
+        let v = 0;
+        for (let dy = -1; dy <= 1 && !v; dy++) {
+          const yy = y + dy;
+          if (yy < 0 || yy >= rh) continue;
+          for (let dx = -1; dx <= 1; dx++) {
+            const xx = x + dx;
+            if (xx < 0 || xx >= rw) continue;
+            if (cur[yy * rw + xx]) { v = 1; break; }
+          }
+        }
+        out[y * rw + x] = v;
+      }
+    }
+    cur = out;
+  }
+  return cur;
+}
+
+function gaussianKernel(radius) {
+  const sigma = Math.max(0.55, radius * 0.62);
+  const k = [];
+  let sum = 0;
+  for (let i = -radius; i <= radius; i++) {
+    const v = Math.exp(-(i * i) / (2 * sigma * sigma));
+    k.push(v);
+    sum += v;
+  }
+  for (let i = 0; i < k.length; i++) k[i] /= sum;
+  return k;
+}
+
+function blurSeparable(src, rw, rh, radius) {
+  const k = gaussianKernel(radius);
+  const tmp = new Float32Array(rw * rh);
+  const out = new Float32Array(rw * rh);
+  for (let y = 0; y < rh; y++) {
+    const row = y * rw;
+    for (let x = 0; x < rw; x++) {
+      let s = 0;
+      for (let i = -radius; i <= radius; i++) {
+        const xx = clamp(x + i, 0, rw - 1);
+        s += src[row + xx] * k[i + radius];
+      }
+      tmp[row + x] = s;
+    }
+  }
+  for (let y = 0; y < rh; y++) {
+    for (let x = 0; x < rw; x++) {
+      let s = 0;
+      for (let i = -radius; i <= radius; i++) {
+        const yy = clamp(y + i, 0, rh - 1);
+        s += tmp[yy * rw + x] * k[i + radius];
+      }
+      out[y * rw + x] = s;
+    }
+  }
+  return out;
+}
+
+// ============================================================
+// 2.5 原版位图流水线：自适应阈值 / Zhang-Suen / 网格 DFS
+// ============================================================
+function adaptiveMaskJS(data, W, H, C, ksize) {
+  ksize = ksize || 15;
+  const N = W * H;
+  const g = new Float32Array(N);
+  for (let i = 0, px = 0; i < data.length; i += 4, px++) {
+    g[px] = data[i] * 0.299 + data[i + 1] * 0.587 + data[i + 2] * 0.114;
+  }
+  const sigma = 0.3 * ((ksize - 1) * 0.5 - 1) + 0.8;
+  const half = ksize >> 1;
+  const k = new Float32Array(ksize);
+  let sum = 0;
+  for (let i = -half; i <= half; i++) {
+    const v = Math.exp(-(i * i) / (2 * sigma * sigma));
+    k[i + half] = v;
+    sum += v;
+  }
+  for (let i = 0; i < ksize; i++) k[i] /= sum;
+
+  const tmp = new Float32Array(N);
+  const blur = new Float32Array(N);
+  for (let y = 0; y < H; y++) {
+    const row = y * W;
+    for (let x = 0; x < W; x++) {
+      let acc = 0;
+      for (let t = -half; t <= half; t++) {
+        acc += g[row + clamp(x + t, 0, W - 1)] * k[t + half];
+      }
+      tmp[row + x] = acc;
+    }
+  }
+  for (let x = 0; x < W; x++) {
+    for (let y = 0; y < H; y++) {
+      let acc = 0;
+      for (let t = -half; t <= half; t++) {
+        acc += tmp[clamp(y + t, 0, H - 1) * W + x] * k[t + half];
+      }
+      blur[y * W + x] = acc;
+    }
+  }
+
+  const mask = new Uint8Array(N);
+  for (let i = 0; i < N; i++) {
+    if (g[i] < blur[i] - C) mask[i] = 1;
+  }
+  return mask;
+}
+
+function thinMaskJS(src, W, H) {
+  const N = W * H;
+  const skel = new Uint8Array(src);
+  let active = [];
+  for (let i = 0; i < N; i++) if (skel[i]) active.push(i);
+  let iter = 0;
+  for (; iter < 160; iter++) {
+    let changed = false;
+    for (let step = 0; step < 2; step++) {
+      const del = [];
+      for (let k = 0; k < active.length; k++) {
+        const i = active[k];
+        if (!skel[i]) continue;
+        const x = i % W, y = (i / W) | 0;
+        if (x === 0 || y === 0 || x === W - 1 || y === H - 1) continue;
+        const p2 = skel[i - W], p3 = skel[i - W + 1], p4 = skel[i + 1], p5 = skel[i + W + 1];
+        const p6 = skel[i + W], p7 = skel[i + W - 1], p8 = skel[i - 1], p9 = skel[i - W - 1];
+        const c = p2 + p3 + p4 + p5 + p6 + p7 + p8 + p9;
+        if (c < 2 || c > 6) continue;
+        const nb = [p2, p3, p4, p5, p6, p7, p8, p9];
+        let tr = 0;
+        for (let q = 0; q < 8; q++) if (nb[q] === 0 && nb[(q + 1) & 7] === 1) tr++;
+        if (tr !== 1) continue;
+        if (step === 0) {
+          if (p2 * p4 * p6 !== 0 || p4 * p6 * p8 !== 0) continue;
+        } else {
+          if (p2 * p4 * p8 !== 0 || p2 * p6 * p8 !== 0) continue;
+        }
+        del.push(i);
+      }
+      if (!del.length) continue;
+      for (let k = 0; k < del.length; k++) skel[del[k]] = 0;
+      changed = true;
+    }
+    if (!changed) break;
+    const next = [];
+    for (let k = 0; k < active.length; k++) {
+      const i = active[k];
+      if (skel[i]) next.push(i);
+    }
+    active = next;
+    if (!active.length) break;
+  }
+  return { skel, iterations: iter };
+}
+
+const NB8 = [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1]];
+
+function skelNeighbors(skel, W, H, idx) {
+  const x = idx % W, y = (idx / W) | 0;
+  const out = [];
+  for (let k = 0; k < 8; k++) {
+    const dx = NB8[k][0], dy = NB8[k][1];
+    const nx = x + dx, ny = y + dy;
+    if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+    const ni = ny * W + nx;
+    if (!skel[ni]) continue;
+    if (dx !== 0 && dy !== 0 && (skel[y * W + nx] || skel[ny * W + x])) continue;
+    out.push(ni);
+  }
+  return out;
+}
+
+function trace8JS(skel, W, H, minPoints) {
+  const N = W * H;
+  const pts = [];
+  for (let i = 0; i < N; i++) if (skel[i]) pts.push(i);
+  if (!pts.length) return [];
+  const deg = new Map();
+  for (const p of pts) deg.set(p, skelNeighbors(skel, W, H, p).length);
+  const d1 = [], d3 = [];
+  for (const p of pts) {
+    const g = deg.get(p);
+    if (g === 1) d1.push(p);
+    else if (g > 2) d3.push(p);
+  }
+  const starts = d1.concat(d3, pts);
+  const visited = new Set();
+  const out = [];
+  const ek = (a, b) => (a < b ? a * N + b : b * N + a);
+  for (const start of starts) {
+    const nbs = skelNeighbors(skel, W, H, start);
+    for (const nb of nbs) {
+      if (visited.has(ek(start, nb))) continue;
+      const path = [start];
+      let prev = start, cur = nb;
+      visited.add(ek(start, nb));
+      for (let guard = 0; guard < N; guard++) {
+        path.push(cur);
+        const cand = skelNeighbors(skel, W, H, cur);
+        let nextPt = null, bestCos = -2;
+        const vx = cur % W - prev % W, vy = ((cur / W) | 0) - ((prev / W) | 0);
+        const vlen = Math.hypot(vx, vy) || 1;
+        for (const p of cand) {
+          if (p === prev) continue;
+          if (visited.has(ek(cur, p))) continue;
+          const dx = p % W - cur % W, dy = ((p / W) | 0) - ((cur / W) | 0);
+          const cos = (vx * dx + vy * dy) / (vlen * (Math.hypot(dx, dy) || 1));
+          if (cos > bestCos) { bestCos = cos; nextPt = p; }
+        }
+        if (nextPt === null) break;
+        visited.add(ek(cur, nextPt));
+        prev = cur;
+        cur = nextPt;
+      }
+      if (path.length >= minPoints) out.push(path);
+    }
+  }
+  return out;
+}
+
+function resampleArr(pts, spacing) {
+  if (pts.length < 2) return pts.slice();
+  const cum = [0];
+  for (let i = 1; i < pts.length; i++) {
+    cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+  }
+  const total = cum[cum.length - 1];
+  if (total < spacing) return [pts[0], pts[pts.length - 1]];
+  const n = Math.max(2, Math.round(total / spacing));
+  const out = [];
+  for (let i = 0; i <= n; i++) {
+    const target = total * i / n;
+    let lo = 0, hi = cum.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (cum[mid] < target) lo = mid + 1; else hi = mid;
+    }
+    if (lo === 0) { out.push(pts[0]); continue; }
+    const segStart = cum[lo - 1], segLen = cum[lo] - segStart;
+    const t = segLen > 0 ? (target - segStart) / segLen : 0;
+    const a = pts[lo - 1], b = pts[lo];
+    out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+  }
+  return out;
+}
+
+function chaikinArr(pts, iters) {
+  let cur = pts.slice();
+  for (let it = 0; it < iters; it++) {
+    if (cur.length < 3) break;
+    const nx = [cur[0]];
+    for (let i = 1; i < cur.length; i++) {
+      const a = cur[i - 1], b = cur[i];
+      nx.push([a[0] * 0.75 + b[0] * 0.25, a[1] * 0.75 + b[1] * 0.25]);
+      nx.push([a[0] * 0.25 + b[0] * 0.75, a[1] * 0.25 + b[1] * 0.75]);
+    }
+    nx.push(cur[cur.length - 1]);
+    cur = nx;
+  }
+  return cur;
+}
+
+function strokeLen(pts) {
+  let s = 0;
+  for (let i = 1; i < pts.length; i++) {
+    s += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+  }
+  return s;
+}
+
+// 网格路径：活跃格 DFS 游走，输出采样点（含抬笔）与格中心（供 brush）
+function buildGridSamples(mask, W, H, edge) {
+  const cols = Math.ceil(W / edge);
+  const rows = Math.ceil(H / edge);
+  const active = new Uint8Array(cols * rows);
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      if (!mask[y * W + x]) continue;
+      const c = Math.min(cols - 1, (x / edge) | 0);
+      const r = Math.min(rows - 1, (y / edge) | 0);
+      active[r * cols + c] = 1;
+    }
+  }
+
+  const seen = new Uint8Array(cols * rows);
+  const comps = [];
+  for (let k = 0; k < active.length; k++) {
+    if (!active[k] || seen[k]) continue;
+    const stack = [k];
+    seen[k] = 1;
+    const cells = [];
+    while (stack.length) {
+      const cur = stack.pop();
+      const r = (cur / cols) | 0, c = cur % cols;
+      cells.push(cur);
+      for (let dr = -1; dr <= 1; dr++) {
+        for (let dc = -1; dc <= 1; dc++) {
+          if (!dr && !dc) continue;
+          const nr = r + dr, nc = c + dc;
+          if (nr < 0 || nr >= rows || nc < 0 || nc >= cols) continue;
+          const nk = nr * cols + nc;
+          if (active[nk] && !seen[nk]) { seen[nk] = 1; stack.push(nk); }
+        }
+      }
+    }
+    comps.push(cells);
+  }
+  comps.sort((a, b) => b.length - a.length);
+
+  const dirs = [[-1, 0], [-1, 1], [0, 1], [1, 1], [1, 0], [1, -1], [0, -1], [-1, -1]];
+  const order = [];
+  let tail = null;
+  for (const comp of comps) {
+    if (comp.length < 3) continue;
+    const set = new Set(comp);
+    const nbOf = (k) => {
+      const r = (k / cols) | 0, c = k % cols, out = [];
+      for (const [dr, dc] of dirs) {
+        const nr = r + dr, nc = c + dc;
+        if (nr < 0 || nr >= rows || nc < 0 || nc >= cols) continue;
+        const nk = nr * cols + nc;
+        if (set.has(nk)) out.push(nk);
+      }
+      return out;
+    };
+    let start = comp.find((k) => nbOf(k).length === 1);
+    if (start === undefined) start = comp[0];
+    const visited = new Set([start]);
+    const cellPath = [{ k: start, lift: false }];
+    const stack = [{ k: start, i: 0 }];
+    while (stack.length) {
+      const top = stack[stack.length - 1];
+      const nb = nbOf(top.k);
+      if (top.i < nb.length) {
+        const n = nb[top.i++];
+        if (!visited.has(n)) {
+          visited.add(n);
+          cellPath.push({ k: n, lift: false });
+          stack.push({ k: n, i: 0 });
+        }
+      } else {
+        stack.pop();
+        if (stack.length) cellPath.push({ k: stack[stack.length - 1].k, lift: true });
+      }
+    }
+    let first = true;
+    for (const c of cellPath) {
+      const r = (c.k / cols) | 0, col = c.k % cols;
+      const x = Math.min(W - 1, col * edge + edge / 2);
+      const y = Math.min(H - 1, r * edge + edge / 2);
+      const far = first && tail && (tail.x - x) ** 2 + (tail.y - y) ** 2 > (edge * 4) ** 2;
+      order.push({ x, y, lift: c.lift || far, cell: c.k });
+      first = false;
+      tail = { x, y };
+    }
+  }
+
+  const samples = [];
+  const centers = [];
+  let prev = null;
+  for (let k = 0; k < order.length; k++) {
+    const pt = order[k];
+    centers.push({ x: pt.x, y: pt.y });
+    if (k === 0) {
+      samples.push({ x: pt.x, y: pt.y, lift: false, cell: pt.cell });
+      prev = pt;
+      continue;
+    }
+    if (pt.lift) {
+      samples.push({ x: pt.x, y: pt.y, lift: true, cell: pt.cell });
+      prev = pt;
+      continue;
+    }
+    const d = Math.hypot(pt.x - prev.x, pt.y - prev.y);
+    const n = Math.max(1, Math.ceil(d / 2));
+    for (let s = 1; s <= n; s++) {
+      samples.push({
+        x: prev.x + (pt.x - prev.x) * s / n,
+        y: prev.y + (pt.y - prev.y) * s / n,
+        lift: false,
+        cell: pt.cell,
+      });
+    }
+    prev = pt;
+  }
+  return { samples, centers, cols, rows, edge };
+}
+
+function buildSkeletonSamples(mask, W, H, spacing, minPoints) {
+  const thin = thinMaskJS(mask, W, H);
+  const raw = trace8JS(thin.skel, W, H, minPoints);
+  if (!raw.length) return null;
+  const strokes = [];
+  for (const indices of raw) {
+    let pts = indices.map((i) => [i % W, (i / W) | 0]);
+    const closed = pts.length > 4 &&
+      Math.hypot(pts[0][0] - pts[pts.length - 1][0], pts[0][1] - pts[pts.length - 1][1]) <= 2.5;
+    if (closed) pts = pts.slice(0, -1);
+    pts = resampleArr(pts, spacing);
+    pts = chaikinArr(pts, 2);
+    pts = resampleArr(pts, spacing);
+    if (closed && pts.length > 2) pts.push([pts[0][0], pts[0][1]]);
+    if (pts.length >= 2 && strokeLen(pts) > 2) strokes.push(pts);
+  }
+  if (!strokes.length) return null;
+  strokes.sort((a, b) => a[0][1] - b[0][1]);
+  const ordered = [];
+  let cur = strokes.shift();
+  if (cur) ordered.push(cur);
+  while (strokes.length) {
+    const end = cur[cur.length - 1];
+    let best = 0, bd = Infinity;
+    for (let k = 0; k < strokes.length; k++) {
+      const p0 = strokes[k][0];
+      const d = Math.hypot(p0[0] - end[0], p0[1] - end[1]);
+      if (d < bd) { bd = d; best = k; }
+    }
+    cur = strokes.splice(best, 1)[0];
+    ordered.push(cur);
+  }
+
+  const samples = [];
+  const brush = [];
+  ordered.forEach((s, si) => {
+    if (si > 0 && samples.length) {
+      samples.push({ x: s[0][0], y: s[0][1], lift: true, cell: -1 });
+    }
+    s.forEach((p) => {
+      samples.push({ x: p[0], y: p[1], lift: false, cell: -1 });
+      brush.push({ x: p[0], y: p[1] });
+    });
+  });
+  return { samples, brush, strokes: ordered.length, iterations: thin.iterations };
+}
+
+class Engine {
+  constructor(regions, opts, W, H) {
+    this.regions = regions;
+    this.opts = opts;
+    this.W = W;
+    this.H = H;
+    this.S = W / BASE_W;
+
+    this.buildTimeline();
+    this.buildMasks();
+    this.buildLayers();
+    this.buildPaper();
+    this.buildFullColor();
+    this.createBuffers();
+    this.resetSim();
+  }
+
+  // ---- 时间线：区域串行，ink:color 按权重切分 ----
+  buildTimeline() {
+    const w = this.opts.weights.split(':').map(Number);
+    const iw = w[0], cw = w[1];
+    let t = 0;
+    for (const r of this.regions) {
+      const inkMs = Math.round(r.duration * iw / (iw + cw));
+      r.inkMs = clamp(inkMs, 80, r.duration - 80);
+      r.colorMs = Math.max(80, r.duration - r.inkMs);
+      r.start = t;
+      r.inkEnd = t + r.inkMs;
+      r.end = t + r.inkMs + r.colorMs;
+      r.colorFrames = Math.max(1, Math.round(r.colorMs / 1000 * FPS));
+      t = r.end + GAP;
+    }
+    const last = this.regions[this.regions.length - 1];
+    this.gazeStart = last.end;
+    this.duration = last.end + GAZE;
+  }
+
+  // ---- 允许掩码：自身矩形 − 后续区域矩形 ----
+  buildMasks() {
+    const { W, H, S } = this;
+    this.regions.forEach((r) => { r.rectPx = toRectPx(r.rect, S); });
+
+    this.regions.forEach((r, i) => {
+      const p = r.rectPx;
+      const c = makeCanvas(W, H);
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(p.x, p.y, p.w, p.h);
+      if (this.opts.useLaterMask) {
+        for (let j = i + 1; j < this.regions.length; j++) {
+          const q = this.regions[j].rectPx;
+          ctx.clearRect(q.x, q.y, q.w, q.h);
+        }
+      }
+      r.maskCanvas = c;
+
+      const md = ctx.getImageData(p.x, p.y, p.w, p.h).data;
+      const a = new Uint8Array(p.w * p.h);
+      for (let k = 0; k < a.length; k++) a[k] = md[k * 4 + 3] > 127 ? 1 : 0;
+      r.maskCrop = a;
+
+      const tint = makeCanvas(W, H);
+      const tctx = tint.getContext('2d');
+      tctx.fillStyle = '#d96c4f';
+      tctx.fillRect(0, 0, W, H);
+      tctx.globalCompositeOperation = 'destination-in';
+      tctx.drawImage(c, 0, 0);
+      r.maskTint = tint;
+    });
+  }
+
+  renderArt(r, colorMode) {
+    const { W, H, S } = this;
+    const c = makeCanvas(W, H);
+    const ctx = c.getContext('2d');
+    ctx.save();
+    ctx.scale(S, S);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    for (const s of r.shapes) {
+      if (colorMode && s.fill) {
+        ctx.save();
+        ctx.translate(0.8, 0.7);
+        ctx.fillStyle = s.fill;
+        ctx.fill(s.d);
+        ctx.restore();
+      }
+      if (s.stroke) {
+        ctx.strokeStyle = colorMode ? (s.strokeColor || s.stroke) : C.ink;
+        ctx.lineWidth = s.width;
+        ctx.stroke(s.d);
+      }
+    }
+    ctx.restore();
+
+    ctx.globalCompositeOperation = 'destination-in';
+    ctx.drawImage(r.maskCanvas, 0, 0);
+    ctx.globalCompositeOperation = 'source-over';
+    return c;
+  }
+
+  buildLayers() {
+    const { S } = this;
+    this.regions.forEach((r) => {
+      if (r.kind === 'raster') {
+        this.buildRasterLayers(r);
+        return;
+      }
+      const p = r.rectPx;
+      r.inkCanvas = this.renderArt(r, false);
+      r.colorCanvas = this.renderArt(r, true);
+      r.colorCrop = r.colorCanvas.getContext('2d')
+        .getImageData(p.x, p.y, p.w, p.h).data;
+
+      r.strokedShapes = r.shapes.filter((s) => s.stroke);
+      r.totalInkLength = r.strokedShapes.reduce((a, s) => a + s.length, 0) || 1;
+
+      const samples = [];
+      for (const s of r.strokedShapes) {
+        const rs = resamplePts(s.pts, 3.2);
+        for (const pt of rs) samples.push(P(pt.x * S, pt.y * S));
+      }
+      r.brushSamples = samples;
+      r._resKey = '';
+      r._heat = null;
+      r._diskKey = '';
+      r._blockKey = '';
+      r._blocks = null;
+      r.blockDone = null;
+      r._fillKey = '';
+      r._fillPath = null;
+    });
+  }
+
+  // ---- 导入位图：自适应阈值 → 网格/骨架 → 原版 ink 揭示 ----
+  buildRasterLayers(r) {
+    const t0 = performance.now();
+    const { W, H, S } = this;
+    const p = r.rectPx;
+    const filled = makeCanvas(W, H);
+    const fctx = filled.getContext('2d');
+    fctx.fillStyle = '#f5ebd7';
+    fctx.fillRect(0, 0, W, H);
+    fctx.imageSmoothingEnabled = true;
+    fctx.imageSmoothingQuality = 'high';
+    fctx.drawImage(r.source.img, p.x, p.y, p.w, p.h);
+    const src = fctx.getImageData(0, 0, W, H).data;
+
+    // 背景：四角 4×4 均值（filled 已垫纸色，透明图会得到纸色）
+    let br = 0, bgc = 0, bb = 0, bn = 0;
+    const corners = [
+      [p.x + 3, p.y + 3],
+      [p.x + p.w - 6, p.y + 3],
+      [p.x + 3, p.y + p.h - 6],
+      [p.x + p.w - 6, p.y + p.h - 6],
+    ];
+    for (const [cx, cy] of corners) {
+      for (let dy = 0; dy < 4; dy++) {
+        for (let dx = 0; dx < 4; dx++) {
+          const i = ((cy + dy) * W + (cx + dx)) * 4;
+          br += src[i]; bgc += src[i + 1]; bb += src[i + 2]; bn++;
+        }
+      }
+    }
+    const bg = bn
+      ? { r: br / bn, g: bgc / bn, b: bb / bn }
+      : { r: 245, g: 235, b: 215 };
+    const bgLum = 0.299 * bg.r + 0.587 * bg.g + 0.114 * bg.b;
+    const matchBg = bgLum > 168;
+
+    const C = clamp(r.source.c == null ? 10 : r.source.c, 2, 40);
+
+    // 自适应阈值（对齐 cv2.adaptiveThreshold GAUSSIAN_C, 15, C）
+    let mask = adaptiveMaskJS(src, W, H, C, 15);
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        if (x < p.x || x >= p.x + p.w || y < p.y || y >= p.y + p.h) {
+          mask[y * W + x] = 0;
+        }
+      }
+    }
+    // 去孤点：只保留 8 邻接有邻居的墨迹
+    const clean = new Uint8Array(W * H);
+    for (let y = p.y + 1; y < p.y + p.h - 1; y++) {
+      for (let x = p.x + 1; x < p.x + p.w - 1; x++) {
+        const i = y * W + x;
+        if (!mask[i]) continue;
+        if (mask[i - 1] || mask[i + 1] || mask[i - W] || mask[i + W] ||
+            mask[i - W - 1] || mask[i - W + 1] || mask[i + W - 1] || mask[i + W + 1]) {
+          clean[i] = 1;
+        }
+      }
+    }
+    mask = clean;
+
+    const inkCanvas = makeCanvas(W, H);
+    const ictx = inkCanvas.getContext('2d');
+    const inkImg = ictx.createImageData(W, H);
+    const inkD = inkImg.data;
+
+    const colorCanvas = makeCanvas(W, H);
+    const cctx = colorCanvas.getContext('2d');
+    const colorImg = cctx.createImageData(W, H);
+    const colD = colorImg.data;
+
+    let inkCount = 0;
+    for (let y = p.y; y < p.y + p.h; y++) {
+      for (let x = p.x; x < p.x + p.w; x++) {
+        const i = (y * W + x) * 4;
+        const rr = src[i], gg = src[i + 1], bbb = src[i + 2];
+        if (mask[y * W + x]) {
+          inkD[i] = 58;
+          inkD[i + 1] = 58;
+          inkD[i + 2] = 56;
+          inkD[i + 3] = 255;
+          inkCount++;
+        } else {
+          // 墨线边缘 1px 软过渡（对齐原版抗锯齿）
+          if (x > p.x && x < p.x + p.w - 1 && y > p.y && y < p.y + p.h - 1) {
+            const i2 = y * W + x;
+            if (mask[i2 - 1] || mask[i2 + 1] || mask[i2 - W] || mask[i2 + W]) {
+              const lum = 0.299 * rr + 0.587 * gg + 0.114 * bbb;
+              const aa = clamp((bgLum - lum) / Math.max(1, bgLum - 40), 0, 1) * 0.85;
+              if (aa > 0.08) {
+                inkD[i] = 58;
+                inkD[i + 1] = 58;
+                inkD[i + 2] = 56;
+                inkD[i + 3] = Math.round(255 * aa);
+              }
+            }
+          }
+        }
+
+        if (matchBg) {
+          const d = Math.abs(rr - bg.r) + Math.abs(gg - bg.g) + Math.abs(bbb - bg.b);
+          if (d < 34) continue;
+        }
+        colD[i] = rr;
+        colD[i + 1] = gg;
+        colD[i + 2] = bbb;
+        colD[i + 3] = 255;
+      }
+    }
+
+    ictx.putImageData(inkImg, 0, 0);
+    cctx.putImageData(colorImg, 0, 0);
+    for (const ctx of [ictx, cctx]) {
+      ctx.globalCompositeOperation = 'destination-in';
+      ctx.drawImage(r.maskCanvas, 0, 0);
+      ctx.globalCompositeOperation = 'source-over';
+    }
+
+    r.inkCanvas = inkCanvas;
+    r.colorCanvas = colorCanvas;
+    r.inkData = inkD;
+    r.inkMask = mask;
+    r.colorCrop = cctx.getImageData(p.x, p.y, p.w, p.h).data;
+    r.strokedShapes = [];
+    r.inkSamples = null;
+    r.stampedCells = null;
+    r.gridCols = 0;
+
+    const edge = Math.max(6, Math.round(10 * S));
+    const spacing = Math.max(1.5, 2.5 * S);
+    let pathInfo = '';
+    let actualMode = 'grid';
+    let skeletonFallback = false;
+
+    if (r.source.pathMode === 'skeleton') {
+      if (inkCount < W * H * 0.32) {
+        const ss = buildSkeletonSamples(mask, W, H, spacing, 8);
+        if (ss) {
+          r.inkSamples = ss.samples;
+          r.brushSamples = ss.brush;
+          pathInfo = '骨架 ' + ss.strokes + ' 笔 · ' + ss.samples.length + ' 采样';
+          actualMode = 'skeleton';
+        } else {
+          skeletonFallback = true;
+        }
+      } else {
+        skeletonFallback = true;
+      }
+    }
+    if (!r.inkSamples) {
+      const gs = buildGridSamples(mask, W, H, edge);
+      r.inkSamples = gs.samples;
+      r.brushSamples = gs.centers;
+      r.gridCols = gs.cols;
+      r.gridEdge = gs.edge;
+      r.stampedCells = new Uint8Array(gs.cols * gs.rows);
+      pathInfo = '网格 ' + edge + 'px · ' + gs.centers.length + ' 格 · ' + gs.samples.length + ' 采样' +
+        (skeletonFallback ? '（骨架回退）' : '');
+      actualMode = 'grid';
+    }
+    if (!r.inkSamples.length) {
+      const cx = p.x + p.w / 2, cy = p.y + p.h / 2;
+      r.inkSamples = [{ x: cx, y: cy, lift: false, cell: -1 }];
+      r.brushSamples = [{ x: cx, y: cy }];
+    }
+    if (!r.brushSamples.length) r.brushSamples = [{ x: p.x + p.w / 2, y: p.y + p.h / 2 }];
+
+    r.inkPathMode = actualMode;
+    r.totalInkLength = r.inkSamples.length;
+    r.rasterInfo = {
+      w: r.source.img.naturalWidth || Math.round(r.rect.w),
+      h: r.source.img.naturalHeight || Math.round(r.rect.h),
+      inkPct: ((inkCount / Math.max(1, p.w * p.h)) * 100).toFixed(1),
+      pathPts: r.inkSamples.length,
+      pathInfo,
+      pathMode: actualMode,
+      c: C,
+      buildMs: Math.round(performance.now() - t0),
+      matchBg,
+    };
+    r._resKey = '';
+    r._heat = null;
+    r._diskKey = '';
+    r._blockKey = '';
+    r._blocks = null;
+    r.blockDone = null;
+    r._fillKey = '';
+    r._fillPath = null;
+  }
+
+  buildPaper() {
+    const { W, H } = this;
+    const c = makeCanvas(W, H);
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#f5ebd7';
+    ctx.fillRect(0, 0, W, H);
+
+    // 细颗粒
+    const nw = Math.max(64, Math.round(W / 7));
+    const nh = Math.max(36, Math.round(H / 7));
+    const nc = makeCanvas(nw, nh);
+    const nctx = nc.getContext('2d');
+    const id = nctx.createImageData(nw, nh);
+    const rnd = mulberry32(20261202);
+    for (let i = 0; i < id.data.length; i += 4) {
+      const v = 90 + rnd() * 80;
+      id.data[i] = v;
+      id.data[i + 1] = v;
+      id.data[i + 2] = v;
+      id.data[i + 3] = 12 + rnd() * 16;
+    }
+    nctx.putImageData(id, 0, 0);
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(nc, 0, 0, W, H);
+
+    // 纸纤维
+    ctx.save();
+    ctx.globalAlpha = 0.045;
+    ctx.strokeStyle = '#7a5c33';
+    ctx.lineWidth = 1;
+    for (let i = 0; i < 46; i++) {
+      const x = rnd() * W;
+      const y = rnd() * H;
+      const len = 12 + rnd() * 90;
+      const a = rnd() * Math.PI;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.quadraticCurveTo(
+        x + Math.cos(a) * len * 0.5 + (rnd() - 0.5) * 8,
+        y + Math.sin(a) * len * 0.5 + (rnd() - 0.5) * 8,
+        x + Math.cos(a) * len,
+        y + Math.sin(a) * len
+      );
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // 暗角
+    const g = ctx.createRadialGradient(W / 2, H * 0.44, Math.min(W, H) * 0.22, W / 2, H / 2, Math.max(W, H) * 0.72);
+    g.addColorStop(0, 'rgba(120,90,50,0)');
+    g.addColorStop(1, 'rgba(96,66,30,0.17)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+
+    this.paper = c;
+  }
+
+  buildFullColor() {
+    const { W, H } = this;
+    const c = makeCanvas(W, H);
+    const ctx = c.getContext('2d');
+    for (const r of this.regions) ctx.drawImage(r.colorCanvas, 0, 0);
+    this.fullColor = c;
+  }
+
+  createBuffers() {
+    const { W, H } = this;
+    this.inkBaked = makeCanvas(W, H);
+    this.inkBakedCtx = this.inkBaked.getContext('2d');
+
+    this.activeInk = makeCanvas(W, H);
+    this.activeInkCtx = this.activeInk.getContext('2d');
+    this.activeInkImg = this.activeInkCtx.createImageData(W, H);
+    this.activeInkData = this.activeInkImg.data;
+
+    this.bakedColor = makeCanvas(W, H);
+    this.bakedColorCtx = this.bakedColor.getContext('2d');
+
+    this.activeColorCanvas = makeCanvas(W, H);
+    this.activeColorCtx = this.activeColorCanvas.getContext('2d');
+    this.activeColorImg = this.activeColorCtx.createImageData(W, H);
+    this.activeColorData = this.activeColorImg.data;
+    this.activeDirty = true;
+  }
+
+  resetSim() {
+    const { W, H } = this;
+    this.inkBakedCtx.clearRect(0, 0, W, H);
+    this.activeInkCtx.clearRect(0, 0, W, H);
+    this.activeInkData.fill(0);
+    this.bakedColorCtx.clearRect(0, 0, W, H);
+    this.activeColorData.fill(0);
+    this.activeDirty = true;
+    this.activeColorId = null;
+    this.activeTip = null;
+    this.simTime = 0;
+
+    for (const r of this.regions) {
+      r._state = { ink: false, color: false };
+      r.lastFi = -1;
+      r.brushIdx = -1;
+      r.cursors = null;
+      r.lowest = null;
+      r.tip = null;
+      r.inkIdx = -1;
+      r.blockIdx = -1;
+      r.blockS = 0;
+      r.blockPt = -1;
+      r.fillS = 0;
+      r.fillPt = -1;
+      if (r.stampedCells) r.stampedCells.fill(0);
+      if (r.blockDone) r.blockDone.fill(0);
+    }
+  }
+
+  // ---- 起笔：按路径长度推进，笔尖跟随路径 ----
+  drawPartialInk(r, progress) {
+    if (r.kind === 'raster') {
+      this.drawRasterInk(r, progress);
+      return;
+    }
+    const { W, H, S } = this;
+    const ctx = this.activeInkCtx;
+    ctx.clearRect(0, 0, W, H);
+    ctx.save();
+    ctx.scale(S, S);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = C.ink;
+
+    let remaining = clamp(progress, 0, 1) * r.totalInkLength;
+    let tip = null;
+
+    for (const s of r.strokedShapes) {
+      if (remaining >= s.length) {
+        ctx.lineWidth = s.width;
+        ctx.setLineDash([]);
+        ctx.stroke(s.d);
+        remaining -= s.length;
+      } else {
+        const frac = s.length > 0 ? remaining / s.length : 0;
+        ctx.lineWidth = s.width;
+        ctx.setLineDash([s.length * frac, s.length + 1]);
+        ctx.lineDashOffset = 0;
+        ctx.stroke(s.d);
+        ctx.setLineDash([]);
+        tip = pointAtLength(s.pts, s.length * frac);
+        remaining = 0;
+        break;
+      }
+    }
+    ctx.restore();
+
+    ctx.globalCompositeOperation = 'destination-in';
+    ctx.drawImage(r.maskCanvas, 0, 0);
+    ctx.globalCompositeOperation = 'source-over';
+
+    this.activeTip = tip ? { x: tip.x * S, y: tip.y * S } : null;
+  }
+
+  // 位图线稿：笔尖沿蛇形路径扫过，只把半径内的墨迹像素复制到 activeInk
+  drawRasterInk(r, progress) {
+    const samples = r.inkSamples;
+    if (!samples || !samples.length) {
+      this.activeTip = null;
+      return;
+    }
+    const target = Math.floor(clamp(progress, 0, 1) * (samples.length - 1));
+    if (target > r.inkIdx) {
+      const { W, S } = this;
+      const p = r.rectPx;
+      const R = Math.max(2, Math.round(4 * S));
+      const data = this.activeInkData;
+      const ink = r.inkData;
+      const mask = r.maskCrop;
+      const rw = p.w;
+      const start = Math.max(0, r.inkIdx);
+
+      const copyDisc = (cx, cy) => {
+        const x0 = Math.max(p.x, cx - R);
+        const x1 = Math.min(p.x + p.w - 1, cx + R);
+        const y0 = Math.max(p.y, cy - R);
+        const y1 = Math.min(p.y + p.h - 1, cy + R);
+        for (let y = y0; y <= y1; y++) {
+          const dy = y - cy;
+          for (let x = x0; x <= x1; x++) {
+            const dx = x - cx;
+            if (dx * dx + dy * dy > R * R) continue;
+            const mi = (y - p.y) * rw + (x - p.x);
+            if (!mask[mi]) continue;
+            const di = (y * W + x) * 4;
+            if (ink[di + 3] === 0) continue;
+            data[di] = ink[di];
+            data[di + 1] = ink[di + 1];
+            data[di + 2] = ink[di + 2];
+            data[di + 3] = ink[di + 3];
+          }
+        }
+      };
+
+      // 网格模式：笔尖到达一个格时，把该格的墨迹块整块补上（对齐 _ink_stamp_cell）
+      const stampCell = (cell) => {
+        if (cell < 0 || !r.stampedCells || r.stampedCells[cell]) return;
+        r.stampedCells[cell] = 1;
+        const cols = r.gridCols;
+        const edge = r.gridEdge;
+        const bx = (cell % cols) * edge;
+        const by = ((cell / cols) | 0) * edge;
+        const x0 = Math.max(p.x, bx);
+        const x1 = Math.min(p.x + p.w - 1, bx + edge - 1);
+        const y0 = Math.max(p.y, by);
+        const y1 = Math.min(p.y + p.h - 1, by + edge - 1);
+        for (let y = y0; y <= y1; y++) {
+          for (let x = x0; x <= x1; x++) {
+            const mi = (y - p.y) * rw + (x - p.x);
+            if (!mask[mi]) continue;
+            const di = (y * W + x) * 4;
+            if (ink[di + 3] === 0) continue;
+            data[di] = ink[di];
+            data[di + 1] = ink[di + 1];
+            data[di + 2] = ink[di + 2];
+            data[di + 3] = ink[di + 3];
+          }
+        }
+      };
+
+      if (r.inkPathMode === 'grid') stampCell(samples[0].cell);
+
+      for (let i = start + 1; i <= target; i++) {
+        const a = samples[i - 1];
+        const b = samples[i];
+        if (!a.lift && !b.lift) {
+          const steps = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 2));
+          for (let s = 0; s <= steps; s++) {
+            const t = s / steps;
+            copyDisc(
+              Math.round(a.x + (b.x - a.x) * t),
+              Math.round(a.y + (b.y - a.y) * t)
+            );
+          }
+        }
+        if (r.inkPathMode === 'grid' && b.cell >= 0) stampCell(b.cell);
+      }
+      r.inkIdx = target;
+      this.activeInkCtx.putImageData(this.activeInkImg, 0, 0);
+    }
+    const pt = samples[target];
+    this.activeTip = pt ? { x: pt.x, y: pt.y } : null;
+  }
+
+  bakeInk(r) {
+    this.inkBakedCtx.drawImage(r.inkCanvas, 0, 0);
+  }
+
+  clearActiveInk() {
+    this.activeInkCtx.clearRect(0, 0, this.W, this.H);
+    this.activeInkData.fill(0);
+  }
+
+  // ---- 添彩：模式初始化 ----
+  activateColor(r) {
+    this.activeColorData.fill(0);
+    this.activeDirty = true;
+    this.activeColorId = r.id;
+    r.lastFi = -1;
+    r.brushIdx = -1;
+    r.tip = null;
+    r.blockIdx = -1;
+    r.blockS = 0;
+    r.blockPt = -1;
+    if (this.opts.mode === 'region') {
+      this.ensureBlocks(r);
+      if (r.blockDone) r.blockDone.fill(0);
+      r.cursors = null;
+    } else if (this.opts.mode === 'contour') {
+      r.cursors = new Int32Array(r.rectPx.w);
+      r.lowest = new Int32Array(r.rectPx.w).fill(-1);
+      this.ensureResistance(r);
+    } else {
+      r.cursors = null;
+      r.fillS = 0;
+      r.fillPt = -1;
+      if (this.opts.brushFill) this.buildBrushFill(r);
+    }
+  }
+
+  flushActiveColor() {
+    this.activeColorCtx.putImageData(this.activeColorImg, 0, 0);
+    this.activeDirty = false;
+  }
+
+  deactivateColor() {
+    this.activeColorData.fill(0);
+    this.activeDirty = true;
+    this.activeColorId = null;
+    this.activeTip = null;
+  }
+
+  // ---- contour-wipe 阻力场：膨胀 → 模糊 → 归一化 → 逐行向下衰减 ----
+  ensureResistance(r) {
+    const key = this.opts.decay + '|' + this.opts.delayRatio + '|' + this.W + 'x' + this.H;
+    if (r._resKey === key) return;
+
+    const p = r.rectPx;
+    const rw = p.w, rh = p.h;
+    const src = r.inkCanvas.getContext('2d').getImageData(p.x, p.y, rw, rh).data;
+    const bin = new Uint8Array(rw * rh);
+    for (let i = 0; i < rw * rh; i++) {
+      bin[i] = (src[i * 4 + 3] > 55 && r.maskCrop[i]) ? 1 : 0;
+    }
+
+    let spread = Math.floor(Math.min(rw, rh) / 32);
+    spread = clamp(spread, 3, 17);
+    if (spread % 2 === 0) spread = Math.max(3, spread - 1);
+    const dr = Math.floor(spread / 2);
+
+    const dil1 = maxFilter(bin, rw, rh, dr, true);
+    const dil2 = maxFilter(dil1, rw, rh, dr, false);
+
+    let blurR = Math.max(1, Math.round(Math.min(rw, rh) / 220));
+    if (blurR % 2 === 0) blurR += 1;
+
+    const tmp = new Float32Array(rw * rh);
+    for (let i = 0; i < tmp.length; i++) tmp[i] = dil2[i];
+    const blurred = blurSeparable(tmp, rw, rh, blurR);
+
+    let peak = 0;
+    for (let i = 0; i < blurred.length; i++) if (blurred[i] > peak) peak = blurred[i];
+    const res = new Float32Array(rw * rh);
+    if (peak > 1e-6) {
+      for (let i = 0; i < res.length; i++) res[i] = blurred[i] / peak;
+    }
+
+    const decay = this.opts.decay;
+    for (let y = 1; y < rh; y++) {
+      const row = y * rw;
+      const prev = (y - 1) * rw;
+      for (let x = 0; x < rw; x++) {
+        const v = res[prev + x] * decay;
+        if (v > res[row + x]) res[row + x] = v;
+      }
+    }
+
+    const wave = new Float32Array(rw);
+    const w1 = Math.max(24, rw / 20);
+    const w2 = Math.max(8, rw / 72);
+    for (let x = 0; x < rw; x++) {
+      wave[x] = Math.sin(x / w1) + 0.35 * Math.sin(x / w2 + 1.7);
+    }
+
+    const delayPx = Math.round(clamp(rh * this.opts.delayRatio, 12, 52));
+
+    r._resKey = key;
+    r.resistance = res;
+    r.wave = wave;
+    r.delayPx = delayPx;
+    r.sweep = rh + 2 * delayPx;
+    r._heat = null;
+    r._meta = { spread, blurR, delayPx, rh, rw };
+  }
+
+  heatCanvas(r) {
+    if (r._heat) return r._heat;
+    const p = r.rectPx;
+    const rw = p.w, rh = p.h;
+    const c = makeCanvas(rw, rh);
+    const ctx = c.getContext('2d');
+    const img = ctx.createImageData(rw, rh);
+    const d = img.data;
+    const res = r.resistance;
+    for (let i = 0; i < rw * rh; i++) {
+      const v = clamp(res[i], 0, 1);
+      const vis = clamp((v - 0.06) / 0.94, 0, 1);
+      d[i * 4] = 250;
+      d[i * 4 + 1] = Math.round(205 - 155 * vis);
+      d[i * 4 + 2] = Math.round(90 - 55 * vis);
+      d[i * 4 + 3] = vis <= 0 ? 0 : Math.round(20 + 205 * vis);
+    }
+    ctx.putImageData(img, 0, 0);
+    r._heat = c;
+    return c;
+  }
+
+  // ---- 羽化圆盘（brush） ----
+  getDisk(r) {
+    const key = this.opts.mode + '|' + this.opts.brushRadius + '|' + this.W;
+    if (r._diskKey === key) return r._disk;
+    const R = Math.max(4, Math.round(this.opts.brushRadius * this.S));
+    const size = R * 2 + 1;
+    const disk = new Float32Array(size * size);
+    for (let y = -R; y <= R; y++) {
+      for (let x = -R; x <= R; x++) {
+        const dist = Math.hypot(x, y);
+        const m = clamp(1 - (dist - R * 0.75) / (R * 0.25), 0, 1);
+        disk[(y + R) * size + (x + R)] = m;
+      }
+    }
+    r._diskKey = key;
+    r._disk = disk;
+    r._diskR = R;
+    r._diskSize = size;
+    return disk;
+  }
+
+  // ---- brush 补扫：沿 ink 轨迹刷完后，用同一支笔蛇形补满色区 ----
+  stampBrushAt(r, cx, cy) {
+    const p = r.rectPx;
+    const rw = p.w, rh = p.h;
+    const W = this.W;
+    const data = this.activeColorData;
+    const color = r.colorCrop;
+    const mask = r.maskCrop;
+    const disk = this.getDisk(r);
+    const R = r._diskR;
+    const size = r._diskSize;
+    const cxp = Math.round(cx);
+    const cyp = Math.round(cy);
+    const x0 = Math.max(p.x, cxp - R);
+    const x1 = Math.min(p.x + rw - 1, cxp + R);
+    const y0 = Math.max(p.y, cyp - R);
+    const y1 = Math.min(p.y + rh - 1, cyp + R);
+
+    for (let py = y0; py <= y1; py++) {
+      const dy = py - cyp;
+      for (let px = x0; px <= x1; px++) {
+        const dx = px - cxp;
+        const mi = (py - p.y) * rw + (px - p.x);
+        if (!mask[mi]) continue;
+        const m = disk[(dy + R) * size + (dx + R)];
+        if (m <= 0) continue;
+        const cs = mi * 4;
+        const a = (color[cs + 3] / 255) * m;
+        if (a <= 0) continue;
+        const di = (py * W + px) * 4;
+        data[di] = data[di] * (1 - a) + color[cs] * a;
+        data[di + 1] = data[di + 1] * (1 - a) + color[cs + 1] * a;
+        data[di + 2] = data[di + 2] * (1 - a) + color[cs + 2] * a;
+        data[di + 3] = Math.max(data[di + 3], color[cs + 3] * m);
+      }
+    }
+  }
+
+  buildBrushFill(r) {
+    const key = 'fill|' + this.opts.brushRadius + '|' + this.W + 'x' + this.H;
+    if (r._fillKey === key && r._fillPath) return r._fillPath;
+    const p = r.rectPx;
+    const rw = p.w, rh = p.h;
+    const color = r.colorCrop;
+    let minX = rw, maxX = -1, minY = rh, maxY = -1;
+    for (let y = 0; y < rh; y++) {
+      for (let x = 0; x < rw; x++) {
+        if (color[(y * rw + x) * 4 + 3] < 8) continue;
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+    if (maxX < 0) return null;
+    const R = Math.max(4, Math.round(this.opts.brushRadius * this.S));
+    const rowGap = Math.max(5, Math.round(R * 0.85));
+    const step = Math.max(4, Math.round(R * 0.5));
+    const pts = [];
+    let s = 0;
+    let prev = null;
+    const push = (x, y, jump) => {
+      if (prev) {
+        const d = Math.hypot(x - prev.x, y - prev.y);
+        s += d * (jump ? 0.42 : 1);
+      }
+      pts.push({ x, y, s });
+      prev = { x, y };
+    };
+
+    let dir = 1;
+    for (let y = minY; y <= maxY; y += rowGap) {
+      const yy = Math.min(maxY, Math.round(y));
+      const runs = [];
+      let run = -1;
+      for (let x = minX; x <= maxX + 1; x++) {
+        const inRun = x <= maxX && color[(yy * rw + x) * 4 + 3] >= 8;
+        if (inRun && run < 0) run = x;
+        if (!inRun && run >= 0) {
+          runs.push([run, x - 1]);
+          run = -1;
+        }
+      }
+      if (!runs.length) { dir = -dir; continue; }
+      if (dir < 0) runs.reverse();
+      let first = true;
+      for (const [a, z] of runs) {
+        if (dir > 0) {
+          for (let x = a; x <= z; x += step) push(x, yy, !first);
+          if (z > a && (z - a) % step) push(z, yy, false);
+        } else {
+          for (let x = z; x >= a; x -= step) push(x, yy, !first);
+          if (z > a && (z - a) % step) push(a, yy, false);
+        }
+        first = false;
+      }
+      dir = -dir;
+    }
+    if (pts.length < 2) {
+      const cx = (minX + maxX) / 2;
+      const cy = (minY + maxY) / 2;
+      s = 0;
+      prev = null;
+      push(cx, cy, false);
+      push(cx + 1, cy, false);
+    }
+    r._fillKey = key;
+    r._fillPath = { path: pts, len: Math.max(1, s), R };
+    return r._fillPath;
+  }
+
+  fillPointAt(fill, s) {
+    const path = fill.path;
+    if (!path.length) return { x: 0, y: 0 };
+    let lo = 0, hi = path.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (path[mid].s < s) lo = mid + 1;
+      else hi = mid;
+    }
+    if (lo === 0) return { x: path[0].x, y: path[0].y };
+    const a = path[lo - 1], b = path[lo];
+    const u = b.s > a.s ? clamp((s - a.s) / (b.s - a.s), 0, 1) : 1;
+    return { x: a.x + (b.x - a.x) * u, y: a.y + (b.y - a.y) * u };
+  }
+
+  stampFillTo(r, targetS) {
+    const fill = r._fillPath;
+    if (!fill) return;
+    const path = fill.path;
+    const p = r.rectPx;
+    if (r.fillPt < 0) {
+      this.stampBrushAt(r, p.x + path[0].x, p.y + path[0].y);
+      r.fillPt = 0;
+    }
+    if (targetS <= r.fillS + 1e-6) return;
+    const start = Math.max(0, r.fillPt);
+    for (let k = start + 1; k < path.length; k++) {
+      if (path[k].s > targetS) break;
+      const a = path[k - 1], b = path[k];
+      const steps = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 2));
+      for (let s = 1; s <= steps; s++) {
+        const u = s / steps;
+        this.stampBrushAt(
+          r,
+          p.x + a.x + (b.x - a.x) * u,
+          p.y + a.y + (b.y - a.y) * u
+        );
+      }
+      r.fillPt = k;
+    }
+    r.fillS = Math.max(r.fillS, targetS);
+  }
+
+  // ---- 色块调度（新，不属原版）：分色块 → 6 带排序 → 块内蛇形 ----
+  ensureBlocks(r) {
+    const key = this.opts.blockTol + '|' + this.W + 'x' + this.H;
+    if (r._blockKey === key && r._blocks) return r._blocks;
+
+    const p = r.rectPx;
+    const rw = p.w, rh = p.h;
+    const W = this.W;
+    const N = rw * rh;
+    const color = r.colorCrop;
+    const inkData = r.inkCanvas.getContext('2d')
+      .getImageData(p.x, p.y, rw, rh).data;
+    const inkBin = new Uint8Array(N);
+    for (let i = 0; i < N; i++) {
+      if (inkData[i * 4 + 3] > 32) inkBin[i] = 1;
+    }
+    // 墨线外扩 1px：避免把描边外侧的 1px 彩色抗锯齿带切成细碎色块
+    const inkNear = dilateMask8(inkBin, rw, rh, 1);
+    const label = new Int32Array(N).fill(-1);
+    const blocks = [];
+    const tol = this.opts.blockTol;
+    const NB4 = [-1, 1, -rw, rw];
+    const q = new Int32Array(N);
+
+    for (let i = 0; i < N; i++) {
+      if (label[i] >= 0) continue;
+      const ci = i * 4;
+      if (color[ci + 3] < 128 || inkNear[i]) continue;
+      const sr = color[ci], sg = color[ci + 1], sb = color[ci + 2];
+      const id = blocks.length;
+      label[i] = id;
+      let head = 0, tail = 0;
+      q[tail++] = i;
+      const pixels = [];
+      let x0 = rw, y0 = rh, x1 = -1, y1 = -1;
+      while (head < tail) {
+        const j = q[head++];
+        const x = j % rw, y = (j / rw) | 0;
+        pixels.push(j);
+        if (x < x0) x0 = x;
+        if (x > x1) x1 = x;
+        if (y < y0) y0 = y;
+        if (y > y1) y1 = y;
+        for (let n = 0; n < 4; n++) {
+          const j2 = j + NB4[n];
+          if (j2 < 0 || j2 >= N) continue;
+          if (n === 0 && x === 0) continue;
+          if (n === 1 && x === rw - 1) continue;
+          if (label[j2] >= 0) continue;
+          const cj = j2 * 4;
+          if (color[cj + 3] < 128 || inkNear[j2]) continue;
+          if (Math.abs(color[cj] - sr) + Math.abs(color[cj + 1] - sg) +
+              Math.abs(color[cj + 2] - sb) > tol) continue;
+          label[j2] = id;
+          q[tail++] = j2;
+        }
+      }
+      if (pixels.length < 12) {
+        for (const j of pixels) label[j] = -1;
+        continue;
+      }
+      blocks.push({
+        id,
+        pixels: Int32Array.from(pixels),
+        size: pixels.length,
+        x0, y0, x1, y1,
+      });
+    }
+
+    // 6 个横向分带，带内大块优先
+    const bandH = rh / 6;
+    for (const b of blocks) {
+      const cy = (b.y0 + b.y1) / 2;
+      b.band = clamp(Math.floor(cy / bandH), 0, 5);
+    }
+    blocks.sort((a, b) => (a.band - b.band) || (b.size - a.size));
+
+    const R = Math.max(5, Math.round(this.opts.brushRadius * 0.55 * this.S));
+    for (const b of blocks) this.buildBlockPath(rw, label, b, R);
+
+    r._blocks = { list: blocks, label, rw, rh, R, tol };
+    r._blockKey = key;
+    r.blockDone = new Uint8Array(blocks.length);
+    return r._blocks;
+  }
+
+  buildBlockPath(rw, label, b, R) {
+    const rowGap = Math.max(5, Math.round(R * 1.55));
+    const step = Math.max(4, Math.round(R * 0.8));
+    const pts = [];
+    let s = 0;
+    let prev = null;
+    const push = (x, y, jump) => {
+      if (prev) {
+        const d = Math.hypot(x - prev.x, y - prev.y);
+        s += d * (jump ? 0.42 : 1);
+      }
+      pts.push({ x, y, s });
+      prev = { x, y };
+    };
+
+    let dir = 1;
+    for (let y = b.y0; y <= b.y1; y += rowGap) {
+      const yy = Math.min(b.y1, Math.round(y));
+      const runs = [];
+      let run = -1;
+      for (let x = b.x0; x <= b.x1 + 1; x++) {
+        const inRun = x <= b.x1 && label[yy * rw + x] === b.id;
+        if (inRun && run < 0) run = x;
+        if (!inRun && run >= 0) {
+          runs.push([run, x - 1]);
+          run = -1;
+        }
+      }
+      if (!runs.length) { dir = -dir; continue; }
+      if (dir < 0) runs.reverse();
+      let first = true;
+      for (const [a, z] of runs) {
+        if (dir > 0) {
+          for (let x = a; x <= z; x += step) push(x, yy, !first);
+          if (z > a && (z - a) % step) push(z, yy, false);
+        } else {
+          for (let x = z; x >= a; x -= step) push(x, yy, !first);
+          if (z > a && (z - a) % step) push(a, yy, false);
+        }
+        first = false;
+      }
+      dir = -dir;
+    }
+
+    if (pts.length < 2) {
+      const cx = (b.x0 + b.x1) / 2;
+      const cy = (b.y0 + b.y1) / 2;
+      s = 0;
+      prev = null;
+      push(cx, cy, false);
+      push(cx + 1, cy, false);
+    }
+    b.path = pts;
+    b.len = Math.max(1, s);
+  }
+
+  blockPointAt(block, s) {
+    const path = block.path;
+    if (!path.length) return { x: 0, y: 0 };
+    let lo = 0, hi = path.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (path[mid].s < s) lo = mid + 1;
+      else hi = mid;
+    }
+    if (lo === 0) return { x: path[0].x, y: path[0].y };
+    const a = path[lo - 1], b = path[lo];
+    const u = b.s > a.s ? clamp((s - a.s) / (b.s - a.s), 0, 1) : 1;
+    return { x: a.x + (b.x - a.x) * u, y: a.y + (b.y - a.y) * u };
+  }
+
+  stampBlockAt(r, block, cx, cy, R) {
+    const bl = r._blocks;
+    if (!bl) return;
+    const p = r.rectPx;
+    const rw = bl.rw;
+    const W = this.W;
+    const data = this.activeColorData;
+    const color = r.colorCrop;
+    const label = bl.label;
+    const rr = Math.max(3, Math.round(R));
+    const core = rr * 0.7;
+    const inv = 1 / Math.max(1, rr * 0.3);
+    const x0 = Math.max(0, Math.round(cx) - rr);
+    const x1 = Math.min(rw - 1, Math.round(cx) + rr);
+    const y0 = Math.max(0, Math.round(cy) - rr);
+    const y1 = Math.min(bl.rh - 1, Math.round(cy) + rr);
+
+    for (let y = y0; y <= y1; y++) {
+      const dy = y - cy;
+      for (let x = x0; x <= x1; x++) {
+        const mi = y * rw + x;
+        if (label[mi] !== block.id) continue;
+        const dx = x - cx;
+        const m = clamp(1 - (Math.hypot(dx, dy) - core) * inv, 0, 1);
+        if (m <= 0) continue;
+        const ci = mi * 4;
+        if (color[ci + 3] < 128) continue;
+        const a = m * (color[ci + 3] / 255);
+        const di = ((p.y + y) * W + (p.x + x)) * 4;
+        const da = data[di + 3] / 255;
+        const oa = a + da * (1 - a);
+        if (oa <= 0) continue;
+        data[di] = (color[ci] * a + data[di] * da * (1 - a)) / oa;
+        data[di + 1] = (color[ci + 1] * a + data[di + 1] * da * (1 - a)) / oa;
+        data[di + 2] = (color[ci + 2] * a + data[di + 2] * da * (1 - a)) / oa;
+        data[di + 3] = oa * 255;
+      }
+    }
+  }
+
+  startBlock(r, idx) {
+    const bl = r._blocks;
+    const block = bl.list[idx];
+    const pt = block.path[0];
+    r.blockIdx = idx;
+    r.blockS = 0;
+    r.blockPt = 0;
+    r.tip = { x: r.rectPx.x + pt.x, y: r.rectPx.y + pt.y };
+    this.stampBlockAt(r, block, pt.x, pt.y, bl.R);
+  }
+
+  stampBlockTo(r, block, targetS) {
+    if (!block || targetS <= r.blockS + 1e-6) return;
+    const bl = r._blocks;
+    const path = block.path;
+    const R = bl.R;
+    const start = Math.max(0, r.blockPt);
+    for (let k = start + 1; k < path.length; k++) {
+      if (path[k].s > targetS) break;
+      const a = path[k - 1], b = path[k];
+      const steps = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 2));
+      for (let s = 1; s <= steps; s++) {
+        const u = s / steps;
+        this.stampBlockAt(
+          r, block,
+          a.x + (b.x - a.x) * u,
+          a.y + (b.y - a.y) * u,
+          R
+        );
+      }
+      r.blockPt = k;
+    }
+    r.blockS = Math.max(r.blockS, targetS);
+  }
+
+  finishBlock(r, idx) {
+    if (!r.blockDone || r.blockDone[idx]) return;
+    const bl = r._blocks;
+    const block = bl.list[idx];
+    const p = r.rectPx;
+    const rw = bl.rw;
+    const W = this.W;
+    const data = this.activeColorData;
+    const color = r.colorCrop;
+    for (let k = 0; k < block.pixels.length; k++) {
+      const mi = block.pixels[k];
+      const ci = mi * 4;
+      const x = mi % rw;
+      const y = (mi / rw) | 0;
+      const di = ((p.y + y) * W + (p.x + x)) * 4;
+      data[di] = color[ci];
+      data[di + 1] = color[ci + 1];
+      data[di + 2] = color[ci + 2];
+      data[di + 3] = color[ci + 3] < 8 ? 0 : 255;
+    }
+    r.blockDone[idx] = 1;
+  }
+
+  stepRegion(r, fi, N) {
+    const bl = this.ensureBlocks(r);
+    const total = bl.list.length;
+    if (!total) return;
+    const global = N <= 1 ? 1 : fi / (N - 1);
+    const pos = global * total;
+    let bi = Math.min(total - 1, Math.floor(pos));
+    let local = pos - bi;
+    if (pos >= total) { bi = total - 1; local = 1; }
+
+    if (r.blockIdx < 0) this.startBlock(r, 0);
+    while (r.blockIdx < bi) {
+      this.finishBlock(r, r.blockIdx);
+      this.startBlock(r, r.blockIdx + 1);
+    }
+
+    const block = bl.list[r.blockIdx];
+    const targetS = clamp(local, 0, 1) * block.len;
+    this.stampBlockTo(r, block, targetS);
+    const pt = this.blockPointAt(block, targetS);
+    r.tip = { x: r.rectPx.x + pt.x, y: r.rectPx.y + pt.y };
+    if (fi >= N - 1) this.finishBlock(r, r.blockIdx);
+  }
+
+  // ---- 单帧推进：contour-wipe / brush ----
+  stepColor(r, fi, N) {
+    if (this.opts.mode === 'region') {
+      this.stepRegion(r, fi, N);
+      return;
+    }
+    const p = r.rectPx;
+    const rw = p.w, rh = p.h;
+    const data = this.activeColorData;
+    const color = r.colorCrop;
+    const W = this.W;
+
+    if (this.opts.mode === 'contour') {
+      const progress = N <= 1 ? 1 : fi / (N - 1);
+      const lead = easeSine(progress) * r.sweep - r.delayPx;
+      const res = r.resistance;
+      const wave = r.wave;
+      const delay = r.delayPx;
+      // 逐像素揭示（与仓库一致）：高阻力像素先被扣住，但它下方的像素
+      // 仍可随 lead 继续推进而被揭示，形成"颜色在线条下方蔓延"的阴影带。
+      // cur[x] = 该列最靠上的未定像素；lowest[x] = 该列已揭示的最低像素。
+      const cur = r.cursors;
+      const lowest = r.lowest;
+
+      for (let x = 0; x < rw; x++) {
+        let y = cur[x];
+        const wv = wave[x];
+        const limit = Math.min(rh, Math.ceil(lead + wv + 2));
+        let firstHole = -1;
+        while (y < limit) {
+          const mi = y * rw + x;
+          if (!r.maskCrop[mi]) {
+            y++;
+            continue;
+          }
+          if (y <= lead + wv - res[mi] * delay) {
+            const di = ((p.y + y) * W + (p.x + x)) * 4;
+            const si = mi * 4;
+            data[di] = color[si];
+            data[di + 1] = color[si + 1];
+            data[di + 2] = color[si + 2];
+            data[di + 3] = color[si + 3];
+            if (y > lowest[x]) lowest[x] = y;
+          } else if (firstHole < 0) {
+            firstHole = y;
+          }
+          y++;
+        }
+        cur[x] = firstHole >= 0 ? firstHole : Math.max(cur[x], limit);
+      }
+
+      const blocks = Math.max(1, this.opts.blocks);
+      const lane = easeSine(((fi / blocks) * 2) % 1);
+      const forward = Math.floor(fi / blocks) % 2 === 0;
+      let cx = forward ? Math.floor(lane * rw) : Math.floor((1 - lane) * rw);
+      cx = clamp(cx, 0, rw - 1);
+      const cy = lowest[cx] >= 0 ? lowest[cx] : 0;
+      r.tip = { x: p.x + cx, y: p.y + cy };
+    } else {
+      const samples = r.brushSamples;
+      if (!samples.length) return;
+      const useFill = this.opts.brushFill;
+      const trailN = useFill ? Math.max(1, Math.round(N * 0.55)) : N;
+      const trailProg = trailN <= 1 ? 1 : Math.min(fi, trailN - 1) / (trailN - 1);
+      const target = Math.round(trailProg * (samples.length - 1));
+
+      for (let si = r.brushIdx + 1; si <= target; si++) {
+        this.stampBrushAt(r, samples[si].x, samples[si].y);
+      }
+      r.brushIdx = Math.max(r.brushIdx, target);
+
+      if (!useFill || fi < trailN) {
+        r.tip = samples[target];
+        return;
+      }
+
+      // 补扫阶段：先把 ink 轨迹走完，再用同一支笔蛇形补满所有色区
+      for (let si = r.brushIdx + 1; si < samples.length; si++) {
+        this.stampBrushAt(r, samples[si].x, samples[si].y);
+      }
+      r.brushIdx = samples.length - 1;
+      const fill = this.buildBrushFill(r);
+      if (!fill) {
+        r.tip = samples[samples.length - 1];
+        return;
+      }
+      const fN = Math.max(1, N - trailN);
+      const fp = fN <= 1 ? 1 : (fi - trailN) / (fN - 1);
+      const targetS = clamp(fp, 0, 1) * fill.len;
+      this.stampFillTo(r, targetS);
+      const pt = this.fillPointAt(fill, targetS);
+      r.tip = { x: r.rectPx.x + pt.x, y: r.rectPx.y + pt.y };
+    }
+  }
+
+  simulateFrames(r, toFi) {
+    const N = r.colorFrames;
+    const from = r.lastFi + 1;
+    const end = clamp(toFi, 0, N - 1);
+    if (end < from) return;
+    for (let fi = from; fi <= end; fi++) this.stepColor(r, fi, N);
+    r.lastFi = end;
+    this.activeDirty = true;
+  }
+
+  simulateToTime(r, t) {
+    const N = r.colorFrames;
+    const inside = clamp((t - r.inkEnd) / Math.max(1, r.colorMs), 0, 0.999999);
+    const target = clamp(Math.floor(inside * N), 0, N - 1);
+    this.simulateFrames(r, target);
+    if (r.tip) this.activeTip = r.tip;
+  }
+
+  finishColor(r) {
+    const brushPartial = this.opts.mode === 'brush' && !this.opts.fillOnEnd && !this.opts.brushFill;
+    if (!brushPartial) {
+      this.bakedColorCtx.drawImage(r.colorCanvas, 0, 0);
+    } else {
+      if (this.activeColorId !== r.id) {
+        this.activateColor(r);
+      }
+      this.simulateFrames(r, r.colorFrames - 1);
+      this.flushActiveColor();
+      this.bakedColorCtx.drawImage(this.activeColorCanvas, 0, 0);
+    }
+    if (this.activeColorId === r.id) this.deactivateColor();
+    r._state.color = true;
+  }
+
+  // ---- 时间跳转：完整重建（可任意 scrub） ----
+  rebuild(t) {
+    this.resetSim();
+    for (const r of this.regions) {
+      if (t >= r.end) {
+        this.bakeInk(r);
+        r._state.ink = true;
+        if (this.opts.mode === 'brush' && !this.opts.fillOnEnd && !this.opts.brushFill) {
+          this.activateColor(r);
+          this.simulateFrames(r, r.colorFrames - 1);
+          this.flushActiveColor();
+          this.bakedColorCtx.drawImage(this.activeColorCanvas, 0, 0);
+          this.deactivateColor();
+          r._state.color = true;
+        } else {
+          this.bakedColorCtx.drawImage(r.colorCanvas, 0, 0);
+          r._state.color = true;
+        }
+      } else if (t >= r.inkEnd) {
+        this.bakeInk(r);
+        r._state.ink = true;
+        this.activateColor(r);
+        this.simulateToTime(r, t);
+      } else if (t > r.start) {
+        this.drawPartialInk(r, (t - r.start) / r.inkMs);
+      } else {
+        break;
+      }
+    }
+    this.simTime = t;
+  }
+
+  // ---- 正常播放：增量推进 ----
+  advance(t) {
+    this.activeTip = null;
+    for (const r of this.regions) {
+      if (t >= r.end) {
+        if (!r._state.ink) {
+          this.bakeInk(r);
+          r._state.ink = true;
+          this.clearActiveInk();
+        }
+        if (!r._state.color) this.finishColor(r);
+      } else if (t >= r.inkEnd) {
+        if (!r._state.ink) {
+          this.bakeInk(r);
+          r._state.ink = true;
+          this.clearActiveInk();
+        }
+        if (this.activeColorId !== r.id) {
+          if (this.activeColorId) this.deactivateColor();
+          this.activateColor(r);
+        }
+        this.simulateToTime(r, t);
+      } else if (t >= r.start) {
+        if (this.activeColorId) this.deactivateColor();
+        if (!r._state.ink) this.drawPartialInk(r, (t - r.start) / r.inkMs);
+      } else {
+        break;
+      }
+    }
+    this.simTime = t;
+  }
+
+  sync(t) {
+    if (Math.abs(t - this.simTime) > 1e-4) {
+      if (t < this.simTime) this.rebuild(t);
+      else this.advance(t);
+    }
+  }
+
+  // ---- 合成 ----
+  draw(ctx, t) {
+    const { W, H } = this;
+    ctx.clearRect(0, 0, W, H);
+    ctx.drawImage(this.paper, 0, 0);
+    ctx.drawImage(this.inkBaked, 0, 0);
+    ctx.drawImage(this.activeInk, 0, 0);
+    ctx.drawImage(this.bakedColor, 0, 0);
+
+    if (this.activeDirty) this.flushActiveColor();
+    ctx.drawImage(this.activeColorCanvas, 0, 0);
+
+    if (t >= this.gazeStart) ctx.drawImage(this.fullColor, 0, 0);
+
+    this.drawDebug(ctx, t);
+
+    if (this.opts.showPen && this.activeTip && t < this.gazeStart) {
+      this.drawMarker(ctx, this.activeTip.x, this.activeTip.y);
+    }
+  }
+
+  drawMarker(ctx, x, y) {
+    const S = this.S;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(S, S);
+    ctx.rotate(-58 * Math.PI / 180);
+    ctx.shadowColor = 'rgba(38,28,16,0.28)';
+    ctx.shadowBlur = 10;
+    ctx.shadowOffsetX = 5;
+    ctx.shadowOffsetY = 7;
+
+    // 笔尖
+    ctx.beginPath();
+    ctx.moveTo(2, 0);
+    ctx.lineTo(19, -11);
+    ctx.lineTo(19, 11);
+    ctx.closePath();
+    ctx.fillStyle = '#d96c4f';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(58,58,56,.7)';
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+
+    // 笔杆
+    const g = ctx.createLinearGradient(20, -16, 20, 16);
+    g.addColorStop(0, '#f6eee0');
+    g.addColorStop(0.45, '#e4d9c5');
+    g.addColorStop(1, '#c9bca4');
+    this.roundRect(ctx, 19, -15, 144, 30, 10);
+    ctx.fillStyle = g;
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(58,58,56,.5)';
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+
+    // 尾帽
+    this.roundRect(ctx, 143, -13, 26, 26, 7);
+    ctx.fillStyle = '#3a3a38';
+    ctx.fill();
+
+    // 色环
+    ctx.fillStyle = 'rgba(217,108,79,.9)';
+    ctx.fillRect(25, -15, 7, 30);
+
+    // 高光
+    ctx.beginPath();
+    ctx.moveTo(32, -10);
+    ctx.lineTo(136, -10);
+    ctx.strokeStyle = 'rgba(255,255,255,.55)';
+    ctx.lineWidth = 2.4;
+    ctx.setLineDash([]);
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  roundRect(ctx, x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+
+  drawDebug(ctx, t) {
+    const d = this.opts.debug;
+    const S = this.S;
+    if (!d.boxes && !d.mask && !d.resistance && !d.front && !d.path && !d.blocks) return;
+
+    if (d.path) {
+      const r = this.regions.find((x) => x.kind === 'raster');
+      if (r && r.inkSamples) {
+        ctx.save();
+        ctx.beginPath();
+        let started = false;
+        for (const s of r.inkSamples) {
+          if (s.lift) { started = false; continue; }
+          if (!started) { ctx.moveTo(s.x, s.y); started = true; }
+          else ctx.lineTo(s.x, s.y);
+        }
+        ctx.strokeStyle = 'rgba(110,147,184,.9)';
+        ctx.lineWidth = Math.max(1, 1.2 * S);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    if (d.mask) {
+      for (const r of this.regions) {
+        ctx.globalAlpha = 0.22;
+        ctx.drawImage(r.maskTint, 0, 0);
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    if (d.blocks && this.opts.mode === 'region') {
+      const dr = this.regions.find((x) => x.id === this.activeColorId) ||
+        this.regions.find((x) => t >= x.start && t < x.end);
+      if (dr) {
+        const bl = this.ensureBlocks(dr);
+        if (bl) {
+          const p = dr.rectPx;
+          ctx.save();
+          ctx.font = (10 * S) + 'px "PingFang SC","Microsoft YaHei",sans-serif';
+          ctx.textBaseline = 'bottom';
+          bl.list.forEach((b, i) => {
+            const active = i === dr.blockIdx;
+            ctx.strokeStyle = active ? 'rgba(217,108,79,.95)' :
+              (i % 2 ? 'rgba(110,147,184,.42)' : 'rgba(143,169,124,.42)');
+            ctx.lineWidth = active ? 2 * S : 1 * S;
+            ctx.strokeRect(p.x + b.x0, p.y + b.y0, b.x1 - b.x0 + 1, b.y1 - b.y0 + 1);
+            if (b.size > 80) {
+              ctx.fillStyle = active ? 'rgba(217,108,79,.95)' : 'rgba(66,96,130,.65)';
+              ctx.fillText(String(i + 1), p.x + b.x0 + 2 * S, p.y + b.y0 - 2 * S);
+            }
+          });
+          ctx.restore();
+        }
+      }
+    }
+
+    if (d.boxes) {
+      ctx.save();
+      ctx.font = (12 * S) + 'px "PingFang SC","Microsoft YaHei",sans-serif';
+      ctx.textBaseline = 'top';
+      this.regions.forEach((r, i) => {
+        const p = r.rectPx;
+        const active = t >= r.start && t < r.end;
+        ctx.strokeStyle = active ? 'rgba(217,108,79,.95)' : 'rgba(58,58,56,.38)';
+        ctx.lineWidth = active ? 2 * S : 1 * S;
+        ctx.setLineDash(active ? [] : [5 * S, 5 * S]);
+        ctx.strokeRect(p.x, p.y, p.w, p.h);
+        ctx.setLineDash([]);
+        if (active) {
+          const label = (i + 1) + ' · ' + r.label;
+          const tw = ctx.measureText(label).width;
+          ctx.fillStyle = 'rgba(217,108,79,.92)';
+          ctx.fillRect(p.x, p.y - 20 * S, tw + 10 * S, 19 * S);
+          ctx.fillStyle = '#fff';
+          ctx.fillText(label, p.x + 5 * S, p.y - 18 * S);
+        }
+      });
+      ctx.restore();
+    }
+
+    const active = this.regions.find((r) => r.id === this.activeColorId);
+    if (active && active.resistance) {
+      if (d.resistance) {
+        ctx.save();
+        ctx.globalAlpha = 0.78;
+        ctx.drawImage(this.heatCanvas(active), active.rectPx.x, active.rectPx.y);
+        ctx.restore();
+      }
+      if (d.front && active.lowest) {
+        const p = active.rectPx;
+        ctx.save();
+        ctx.beginPath();
+        let started = false;
+        for (let x = 0; x < p.w; x++) {
+          const y = active.lowest[x];
+          if (y < 0) { started = false; continue; }
+          if (!started) { ctx.moveTo(p.x + x, p.y + y); started = true; }
+          else ctx.lineTo(p.x + x, p.y + y);
+        }
+        ctx.strokeStyle = 'rgba(217,108,79,.95)';
+        ctx.lineWidth = 1.6 * S;
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+  }
+}
+
+// ============================================================
+// 4. UI / 状态
+// ============================================================
+const $ = (id) => document.getElementById(id);
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  }[c]));
+}
+
+const DEFAULTS = {
+  mode: 'contour',
+  decay: 0.86,
+  delayRatio: 0.04,
+  blocks: 18,
+  brushRadius: 40,
+  fillOnEnd: false,
+  brushFill: true,
+  weights: '2:1',
+  quality: '1280x720',
+  showPen: true,
+  useLaterMask: true,
+  blockTol: 30,
+  importDuration: 14000,
+  speed: 1,
+};
+
+const params = {
+  mode: 'contour',
+  decay: 0.86,
+  delayRatio: 0.04,
+  blocks: 18,
+  brushRadius: 40,
+  fillOnEnd: false,
+  brushFill: true,
+  weights: '2:1',
+  quality: '1280x720',
+  showPen: true,
+  useLaterMask: true,
+  inkC: 10,
+  inkPathMode: 'grid',
+  blockTol: 30,
+  importDuration: 14000,
+  debug: { boxes: false, mask: false, resistance: false, front: false, path: false, blocks: false },
+};
+
+const state = {
+  time: 0,
+  playing: true,
+  speed: 1,
+};
+
+let scene = [];
+let engine = null;
+let W = 1280, H = 720;
+let stage = null;
+let stageCtx = null;
+let rows = [];
+let scrubbing = false;
+let softPending = false;
+let sceneMode = 'demo';
+let importedSource = null;
+let thresholdTimer = null;
+let blockTolTimer = null;
+
+function sizeFromQuality(q) {
+  if (q === '960x540') return [960, 540];
+  if (q === '640x360') return [640, 360];
+  return [1280, 720];
+}
+
+function setupStage() {
+  stage = $('stage');
+  stage.width = W;
+  stage.height = H;
+  stageCtx = stage.getContext('2d');
+}
+
+function buildEngine() {
+  engine = new Engine(scene, params, W, H);
+  state.time = clamp(state.time, 0, engine.duration);
+  engine.rebuild(state.time);
+  buildRegionList();
+  buildTimelineUI();
+  updateImageInfo();
+}
+
+function hardRefresh() {
+  const [w, h] = sizeFromQuality(params.quality);
+  W = w; H = h;
+  setupStage();
+  buildEngine();
+}
+
+function softRefresh() {
+  if (!engine) return;
+  engine.buildTimeline();
+  state.time = clamp(state.time, 0, engine.duration);
+  engine.resetSim();
+  engine.rebuild(state.time);
+  buildTimelineUI();
+  updateUI(true);
+}
+
+function scheduleSoft() {
+  if (softPending) return;
+  softPending = true;
+  requestAnimationFrame(() => {
+    softPending = false;
+    softRefresh();
+  });
+}
+
+// ---- 区域列表 ----
+function buildRegionList() {
+  const wrap = $('regionList');
+  wrap.innerHTML = '';
+  rows = [];
+  engine.regions.forEach((r, i) => {
+    const row = document.createElement('div');
+    row.className = 'region-row';
+    row.innerHTML =
+      '<span class="idx">' + (i + 1) + '</span>' +
+      '<span class="nm">' + escapeHtml(r.label) + '</span>' +
+      '<span class="st">等待</span>' +
+      '<span class="bar"><i></i></span>';
+    wrap.appendChild(row);
+    rows.push({
+      el: row,
+      st: row.querySelector('.st'),
+      bar: row.querySelector('.bar i'),
+      lastStatus: '',
+      lastW: -1,
+    });
+  });
+}
+
+// ---- 时间线 ----
+function buildTimelineUI() {
+  const segs = $('tlSegments');
+  segs.innerHTML = '';
+  if (!engine) return;
+  const total = engine.duration || 1;
+  engine.regions.forEach((r) => {
+    const ink = document.createElement('div');
+    ink.className = 'seg ink';
+    ink.style.left = (r.start / total * 100) + '%';
+    ink.style.width = ((r.inkEnd - r.start) / total * 100) + '%';
+    const col = document.createElement('div');
+    col.className = 'seg color';
+    col.style.left = (r.inkEnd / total * 100) + '%';
+    col.style.width = ((r.end - r.inkEnd) / total * 100) + '%';
+    segs.appendChild(ink);
+    segs.appendChild(col);
+  });
+  $('timeTotal').textContent = fmt(engine.duration);
+  const scrub = $('scrub');
+  scrub.max = String(Math.round(engine.duration));
+}
+
+// ---- 图片导入 / 示例场景切换 ----
+function updateImageInfo() {
+  const el = $('imageInfo');
+  if (!el) return;
+  if (sceneMode === 'import' && engine && engine.regions[0] && engine.regions[0].rasterInfo) {
+    const r = engine.regions[0];
+    const inf = r.rasterInfo;
+    el.textContent =
+      '已导入：' + r.label + ' · ' + inf.w + '×' + inf.h +
+      ' · C=' + inf.c + ' · 墨迹 ' + inf.inkPct + '% · ' + inf.pathInfo +
+      ' · 构建 ' + inf.buildMs + 'ms' +
+      (inf.matchBg ? ' · 白底已透明' : ' · 保留原背景');
+  } else {
+    el.textContent = '当前：内置示例线稿（程序化生成）· 1280 × 720';
+  }
+}
+
+function loadImageFile(file) {
+  if (!file) return;
+  const looksImage = (file.type && file.type.indexOf('image/') === 0) ||
+    /\.(png|jpe?g|webp|gif|bmp|svg)$/i.test(file.name || '');
+  if (!looksImage) {
+    $('imageInfo').textContent = '不是图片文件：' + (file.name || '未知文件');
+    return;
+  }
+  const url = URL.createObjectURL(file);
+  const img = new Image();
+  img.onload = () => {
+    URL.revokeObjectURL(url);
+    importedSource = {
+      img,
+      name: file.name || '导入图片',
+      width: img.naturalWidth || img.width || 1280,
+      height: img.naturalHeight || img.height || 720,
+      duration: params.importDuration,
+    };
+    sceneMode = 'import';
+    state.time = 0;
+    document.querySelectorAll('.imported-only').forEach((el) => { el.hidden = false; });
+    $('inkC').value = String(params.inkC);
+    $('inkCVal').textContent = String(params.inkC);
+    $('importDur').value = String(params.importDuration / 1000);
+    $('importDurVal').textContent = (params.importDuration / 1000).toFixed(1) + 's';
+    $('inkPath').value = params.inkPathMode;
+    $('imageInfo').textContent = '正在构建原版流水线（自适应阈值 → 网格/骨架）…';
+    setTimeout(() => {
+      scene = buildImportedScene(importedSource, params.inkC, params.inkPathMode);
+      buildEngine();
+      setPlaying(true);
+      updateUI(true);
+    }, 40);
+  };
+  img.onerror = () => {
+    URL.revokeObjectURL(url);
+    $('imageInfo').textContent = '图片读取失败：' + (file.name || '未知文件');
+  };
+  img.src = url;
+}
+
+function restoreDemo() {
+  clearTimeout(thresholdTimer);
+  sceneMode = 'demo';
+  importedSource = null;
+  scene = buildScene();
+  state.time = 0;
+  document.querySelectorAll('.imported-only').forEach((el) => { el.hidden = true; });
+  const input = $('imageInput');
+  if (input) input.value = '';
+  buildEngine();
+  setPlaying(true);
+  updateUI(true);
+}
+
+function scheduleThresholdRebuild() {
+  if (sceneMode !== 'import' || !importedSource) return;
+  clearTimeout(thresholdTimer);
+  thresholdTimer = setTimeout(() => {
+    if (sceneMode !== 'import' || !importedSource) return;
+    $('imageInfo').textContent = '正在重建线稿路径（' + params.inkPathMode + '）…';
+    setTimeout(() => {
+      if (sceneMode !== 'import' || !importedSource) return;
+      scene = buildImportedScene(importedSource, params.inkC, params.inkPathMode);
+      state.time = 0;
+      buildEngine();
+      setPlaying(true);
+      updateUI(true);
+    }, 30);
+  }, 180);
+}
+
+function regionStatus(r, t) {
+  if (t < r.start) return 'wait';
+  if (t < r.inkEnd) return 'ink';
+  if (t < r.end) return 'color';
+  return 'done';
+}
+
+const STATUS_TEXT = { wait: '等待', ink: '起笔', color: '添彩', done: '完成' };
+
+// ---- HUD / 控件同步 ----
+function updateUI(force) {
+  if (!engine) return;
+  const t = state.time;
+
+  const phase = t >= engine.gazeStart ? '凝视' :
+    engine.regions.some((r) => t >= r.start && t < r.inkEnd) ? '起笔' :
+    engine.regions.some((r) => t >= r.inkEnd && t < r.end) ? '添彩' : '呼吸';
+  $('phaseChip').textContent = phase;
+
+  const active = engine.regions.find((r) => t >= r.start && t < r.end);
+  $('hudRegion').textContent = active ? active.label : (t >= engine.gazeStart ? '全图' : '—');
+  $('hudMode').textContent = params.mode === 'contour' ? 'contour-wipe' :
+    params.mode === 'brush' ? 'brush' : 'region';
+
+  $('timeNow').textContent = fmt(t);
+  $('frameNow').textContent = String(Math.round(t / 1000 * FPS));
+
+  if (!scrubbing) $('scrub').value = String(Math.round(t));
+  $('playhead').style.left = (t / (engine.duration || 1) * 100) + '%';
+
+  engine.regions.forEach((r, i) => {
+    const row = rows[i];
+    if (!row) return;
+    const st = regionStatus(r, t);
+    if (st !== row.lastStatus) {
+      row.lastStatus = st;
+      row.el.classList.toggle('active', st === 'ink' || st === 'color');
+      row.el.classList.toggle('done', st === 'done');
+      row.st.textContent = STATUS_TEXT[st];
+    }
+    const prog = clamp((t - r.start) / (r.end - r.start), 0, 1);
+    const w = Math.round(prog * 100);
+    if (w !== row.lastW) {
+      row.lastW = w;
+      row.bar.style.width = w + '%';
+    }
+  });
+
+  // 阻力场信息
+  const ar = engine.regions.find((r) => r.id === engine.activeColorId);
+  if (params.mode === 'region') {
+    if (ar && ar._blocks) {
+      const n = ar._blocks.list.length;
+      const cur = ar.blockIdx >= 0 ? ar.blockIdx + 1 : 0;
+      $('resInfo').innerHTML =
+        '色块：<b>' + ar.label + '</b> · ' + n + ' 块 · 当前 <b>' + cur + '/' + n +
+        '</b> · 容差 ' + params.blockTol + ' · 笔刷 ' + ar._blocks.R + 'px · 6 带大块优先';
+    } else {
+      $('resInfo').textContent = '色块：等待进入添彩段…';
+    }
+  } else if (params.mode === 'contour' && ar && ar._meta) {
+    $('resInfo').innerHTML =
+      '阻力场：<b>' + ar.label + '</b> · 区域 ' + ar._meta.rw + '×' + ar._meta.rh +
+      ' · spread ' + ar._meta.spread + ' · blur ' + ar._meta.blurR +
+      ' · delayPx <b>' + ar._meta.delayPx + '</b> · 趟数 ' + params.blocks +
+      ' · decay ' + params.decay.toFixed(2);
+  } else if (params.mode === 'brush') {
+    const rr = engine.regions.find((r) => r.id === engine.activeColorId);
+    $('resInfo').textContent = rr
+      ? '笔刷：' + rr.label + ' · 半径 ' + params.brushRadius + 'px · 采样点 ' + rr.brushSamples.length +
+        ' · 补扫 ' + (params.brushFill ? '开' : '关')
+      : '笔刷：等待进入添彩段…';
+  } else {
+    $('resInfo').textContent = '阻力场：等待进入添彩段…';
+  }
+
+  if (force) {
+    $('playBtn').textContent = state.playing ? '暂停' : '播放';
+  }
+}
+
+function fmt(ms) {
+  const total = Math.max(0, ms) / 1000;
+  const m = Math.floor(total / 60);
+  const s = total - m * 60;
+  return String(m).padStart(2, '0') + ':' + s.toFixed(1).padStart(4, '0');
+}
+
+// ---- 播放控制 ----
+function setPlaying(v) {
+  state.playing = v;
+  $('playBtn').textContent = v ? '暂停' : '播放';
+}
+
+function togglePlay() {
+  if (!state.playing && state.time >= engine.duration - 1) {
+    state.time = 0;
+    engine.rebuild(0);
+  }
+  setPlaying(!state.playing);
+}
+
+function seek(t) {
+  state.time = clamp(t, 0, engine.duration);
+  engine.sync(state.time);
+  engine.draw(stageCtx, state.time);
+  updateUI(true);
+}
+
+function stepFrame(dir) {
+  setPlaying(false);
+  seek(state.time + dir * (1000 / FPS));
+}
+
+// ---- 参数同步 ----
+function syncModeUI() {
+  document.body.dataset.mode = params.mode;
+  document.querySelectorAll('#modeSwitch button').forEach((b) => {
+    b.classList.toggle('active', b.dataset.mode === params.mode);
+  });
+  document.querySelectorAll('.contour-only').forEach((el) => { el.hidden = params.mode !== 'contour'; });
+  document.querySelectorAll('.brush-only').forEach((el) => { el.hidden = params.mode !== 'brush'; });
+  document.querySelectorAll('.region-only').forEach((el) => { el.hidden = params.mode !== 'region'; });
+  document.querySelectorAll('.brush-region-only').forEach((el) => {
+    el.hidden = params.mode !== 'brush' && params.mode !== 'region';
+  });
+}
+
+function applyDefaults() {
+  params.mode = DEFAULTS.mode;
+  params.decay = DEFAULTS.decay;
+  params.delayRatio = DEFAULTS.delayRatio;
+  params.blocks = DEFAULTS.blocks;
+  params.brushRadius = DEFAULTS.brushRadius;
+  params.fillOnEnd = DEFAULTS.fillOnEnd;
+  params.brushFill = DEFAULTS.brushFill;
+  params.weights = DEFAULTS.weights;
+  params.quality = DEFAULTS.quality;
+  params.showPen = DEFAULTS.showPen;
+  params.useLaterMask = DEFAULTS.useLaterMask;
+  params.blockTol = DEFAULTS.blockTol;
+  params.importDuration = DEFAULTS.importDuration;
+  state.speed = DEFAULTS.speed;
+  params.debug.boxes = false;
+  params.debug.mask = false;
+  params.debug.resistance = false;
+  params.debug.front = false;
+  params.debug.path = false;
+  params.debug.blocks = false;
+
+  $('decay').value = String(DEFAULTS.decay);
+  $('decayVal').textContent = DEFAULTS.decay.toFixed(2);
+  $('delay').value = String(DEFAULTS.delayRatio);
+  $('delayVal').textContent = DEFAULTS.delayRatio.toFixed(3);
+  $('blocks').value = String(DEFAULTS.blocks);
+  $('blocksVal').textContent = String(DEFAULTS.blocks);
+  $('radius').value = String(DEFAULTS.brushRadius);
+  $('radiusVal').textContent = String(DEFAULTS.brushRadius);
+  $('blockTol').value = String(DEFAULTS.blockTol);
+  $('blockTolVal').textContent = String(DEFAULTS.blockTol);
+  $('importDur').value = String(DEFAULTS.importDuration / 1000);
+  $('importDurVal').textContent = (DEFAULTS.importDuration / 1000).toFixed(1) + 's';
+  if (sceneMode === 'import' && scene[0]) scene[0].duration = DEFAULTS.importDuration;
+  if (importedSource) importedSource.duration = DEFAULTS.importDuration;
+  $('fillOnEnd').checked = DEFAULTS.fillOnEnd;
+  $('brushFill').checked = DEFAULTS.brushFill;
+  $('weights').value = DEFAULTS.weights;
+  $('quality').value = DEFAULTS.quality;
+  $('showPen').checked = DEFAULTS.showPen;
+  $('useLaterMask').checked = DEFAULTS.useLaterMask;
+  $('dbgBoxes').checked = false;
+  $('dbgMask').checked = false;
+  $('dbgRes').checked = false;
+  $('dbgFront').checked = false;
+  $('dbgPath').checked = false;
+  $('dbgBlocks').checked = false;
+  $('speed').value = String(DEFAULTS.speed);
+
+  syncModeUI();
+  resetView();
+  setPlaying(true);
+}
+
+function resetView() {
+  state.time = 0;
+  const [w, h] = sizeFromQuality(params.quality);
+  W = w; H = h;
+  setupStage();
+  buildEngine();
+  engine.rebuild(0);
+  engine.draw(stageCtx, 0);
+  updateUI(true);
+}
+
+// ---- 事件绑定 ----
+function bindUI() {
+  // 素材：导入图片 / 恢复示例 / 拖拽
+  $('importBtn').addEventListener('click', () => $('imageInput').click());
+  $('imageInput').addEventListener('change', (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (file) loadImageFile(file);
+  });
+  $('restoreDemoBtn').addEventListener('click', restoreDemo);
+  $('inkC').addEventListener('input', (e) => {
+    params.inkC = parseInt(e.target.value, 10);
+    $('inkCVal').textContent = String(params.inkC);
+    scheduleThresholdRebuild();
+  });
+  $('inkPath').addEventListener('change', (e) => {
+    params.inkPathMode = e.target.value === 'skeleton' ? 'skeleton' : 'grid';
+    scheduleThresholdRebuild();
+  });
+  $('importDur').addEventListener('input', (e) => {
+    params.importDuration = Math.round(parseFloat(e.target.value) * 1000);
+    $('importDurVal').textContent = (params.importDuration / 1000).toFixed(1) + 's';
+    if (sceneMode === 'import' && scene[0]) {
+      importedSource.duration = params.importDuration;
+      scene[0].duration = params.importDuration;
+      state.time = 0;
+      softRefresh();
+    }
+  });
+
+  const frame = document.querySelector('.stage-frame');
+  ['dragenter', 'dragover'].forEach((ev) => {
+    frame.addEventListener(ev, (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      frame.classList.add('dragover');
+    });
+  });
+  ['dragleave', 'dragend'].forEach((ev) => {
+    frame.addEventListener(ev, (e) => {
+      e.preventDefault();
+      frame.classList.remove('dragover');
+    });
+  });
+  frame.addEventListener('drop', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    frame.classList.remove('dragover');
+    const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    if (file) loadImageFile(file);
+  });
+
+  // 模式
+  document.querySelectorAll('#modeSwitch button').forEach((b) => {
+    b.addEventListener('click', () => {
+      if (params.mode === b.dataset.mode) return;
+      params.mode = b.dataset.mode;
+      syncModeUI();
+      scheduleSoft();
+    });
+  });
+
+  // 数值滑杆
+  function bindRange(id, key, outId, digits) {
+    const el = $(id);
+    const out = $(outId);
+    const apply = () => {
+      params[key] = parseFloat(el.value);
+      out.textContent = digits === 0 ? String(params[key]) : params[key].toFixed(digits);
+    };
+    el.addEventListener('input', () => { apply(); scheduleSoft(); });
+    apply();
+  }
+  bindRange('decay', 'decay', 'decayVal', 2);
+  bindRange('delay', 'delayRatio', 'delayVal', 3);
+  bindRange('blocks', 'blocks', 'blocksVal', 0);
+  bindRange('radius', 'brushRadius', 'radiusVal', 0);
+  $('blockTol').addEventListener('input', (e) => {
+    params.blockTol = parseInt(e.target.value, 10);
+    $('blockTolVal').textContent = String(params.blockTol);
+    clearTimeout(blockTolTimer);
+    blockTolTimer = setTimeout(() => softRefresh(), 180);
+  });
+
+  $('fillOnEnd').addEventListener('change', (e) => {
+    params.fillOnEnd = e.target.checked;
+    scheduleSoft();
+  });
+
+  $('brushFill').addEventListener('change', (e) => {
+    params.brushFill = e.target.checked;
+    scheduleSoft();
+  });
+
+  $('weights').addEventListener('change', (e) => {
+    params.weights = e.target.value;
+    scheduleSoft();
+  });
+
+  $('quality').addEventListener('change', (e) => {
+    params.quality = e.target.value;
+    hardRefresh();
+    setPlaying(true);
+  });
+
+  $('useLaterMask').addEventListener('change', (e) => {
+    params.useLaterMask = e.target.checked;
+    hardRefresh();
+  });
+
+  $('showPen').addEventListener('change', (e) => {
+    params.showPen = e.target.checked;
+  });
+
+  [['dbgBoxes', 'boxes'], ['dbgMask', 'mask'], ['dbgRes', 'resistance'], ['dbgFront', 'front'], ['dbgPath', 'path'], ['dbgBlocks', 'blocks']]
+    .forEach(([id, key]) => {
+      $(id).addEventListener('change', (e) => {
+        params.debug[key] = e.target.checked;
+        if (key === 'front' || key === 'resistance') {
+          // 确保当前区域阻力场已构建
+          const ar = engine.regions.find((r) => r.id === engine.activeColorId);
+          if (ar && params.mode === 'contour') engine.ensureResistance(ar);
+        }
+      });
+    });
+
+  $('speed').addEventListener('change', (e) => {
+    state.speed = parseFloat(e.target.value);
+  });
+
+  // 播放控制
+  $('playBtn').addEventListener('click', togglePlay);
+  $('restartBtn').addEventListener('click', () => {
+    state.time = 0;
+    engine.rebuild(0);
+    setPlaying(true);
+  });
+  $('prevFrame').addEventListener('click', () => stepFrame(-1));
+  $('nextFrame').addEventListener('click', () => stepFrame(1));
+
+  const scrub = $('scrub');
+  scrub.addEventListener('pointerdown', () => { scrubbing = true; });
+  scrub.addEventListener('pointerup', () => { scrubbing = false; });
+  scrub.addEventListener('input', () => {
+    setPlaying(false);
+    seek(parseFloat(scrub.value));
+  });
+  $('timeline').addEventListener('click', (e) => {
+    const rect = $('timeline').getBoundingClientRect();
+    const p = clamp((e.clientX - rect.left) / rect.width, 0, 1);
+    setPlaying(false);
+    seek(p * engine.duration);
+  });
+
+  $('defaultsBtn').addEventListener('click', applyDefaults);
+
+  $('snapBtn').addEventListener('click', () => {
+    const a = document.createElement('a');
+    a.download = 'whiteboard-frame-' + Math.round(state.time) + 'ms.png';
+    a.href = stage.toDataURL('image/png');
+    a.click();
+  });
+
+  // 键盘
+  document.addEventListener('keydown', (e) => {
+    const tag = (e.target.tagName || '').toLowerCase();
+    if (tag === 'input' || tag === 'select' || tag === 'textarea') return;
+    if (e.code === 'Space') {
+      e.preventDefault();
+      togglePlay();
+    } else if (e.code === 'ArrowLeft') {
+      e.preventDefault();
+      stepFrame(-1);
+    } else if (e.code === 'ArrowRight') {
+      e.preventDefault();
+      stepFrame(1);
+    } else if (e.code === 'KeyR') {
+      e.preventDefault();
+      state.time = 0;
+      engine.rebuild(0);
+      setPlaying(true);
+    } else if (e.code === 'Home') {
+      e.preventDefault();
+      seek(0);
+    } else if (e.code === 'End') {
+      e.preventDefault();
+      seek(engine.duration);
+    }
+  });
+}
+
+// ---- 主循环 ----
+let lastTs = null;
+function tick(ts) {
+  if (lastTs == null) lastTs = ts;
+  const dt = Math.min(80, ts - lastTs);
+  lastTs = ts;
+
+  if (state.playing) {
+    state.time += dt * state.speed;
+    if (state.time >= engine.duration) {
+      state.time = engine.duration;
+      setPlaying(false);
+    }
+  }
+
+  engine.sync(state.time);
+  engine.draw(stageCtx, state.time);
+  updateUI(false);
+
+  requestAnimationFrame(tick);
+}
+
+// ============================================================
+// 5. 启动
+// ============================================================
+// 支持 URL 参数，便于定点测试 / 分享某一帧：
+//   ?t=6000&paused=1&mode=brush&boxes=1&mask=1&res=1&front=1
+function applyQuery() {
+  const q = new URLSearchParams(location.search);
+  if (q.has('mode') && ['contour', 'brush', 'region'].includes(q.get('mode'))) {
+    params.mode = q.get('mode');
+    syncModeUI();
+  }
+  if (q.has('quality')) {
+    const v = q.get('quality');
+    if (v === '1280x720' || v === '960x540' || v === '640x360') {
+      params.quality = v;
+      $('quality').value = v;
+    }
+  }
+  if (q.has('weights')) {
+    const v = q.get('weights');
+    if (['1:1', '2:1', '3:1', '1:2'].includes(v)) {
+      params.weights = v;
+      $('weights').value = v;
+    }
+  }
+  if (q.has('decay')) { params.decay = clamp(parseFloat(q.get('decay')) || 0.86, 0.5, 0.99); $('decay').value = String(params.decay); }
+  if (q.has('delay')) { params.delayRatio = clamp(parseFloat(q.get('delay')) || 0.04, 0, 0.18); $('delay').value = String(params.delayRatio); }
+  if (q.has('blocks')) { params.blocks = clamp(parseInt(q.get('blocks'), 10) || 18, 1, 40); $('blocks').value = String(params.blocks); }
+  if (q.has('radius')) { params.brushRadius = clamp(parseInt(q.get('radius'), 10) || 40, 8, 120); $('radius').value = String(params.brushRadius); }
+  if (q.get('fill') === '1') { params.fillOnEnd = true; $('fillOnEnd').checked = true; }
+  if (q.get('pen') === '0') { params.showPen = false; $('showPen').checked = false; }
+  if (q.get('later') === '0') { params.useLaterMask = false; $('useLaterMask').checked = false; }
+  const dbgMap = [['boxes', 'boxes'], ['mask', 'mask'], ['res', 'resistance'], ['front', 'front'], ['path', 'path'], ['blocks', 'blocks']];
+  dbgMap.forEach(([qk, key]) => {
+    if (q.get(qk) === '1') {
+      params.debug[key] = true;
+      const el = $({ boxes: 'dbgBoxes', mask: 'dbgMask', resistance: 'dbgRes', front: 'dbgFront', path: 'dbgPath', blocks: 'dbgBlocks' }[key]);
+      if (el) el.checked = true;
+    }
+  });
+  if (q.has('t')) state.time = Math.max(0, parseFloat(q.get('t')) || 0);
+  if (q.get('paused') === '1') state.playing = false;
+  $('speed').value = String(state.speed);
+
+  // 查询参数改过滑杆值时，同步右侧数值标签
+  $('decayVal').textContent = params.decay.toFixed(2);
+  $('delayVal').textContent = params.delayRatio.toFixed(3);
+  $('blocksVal').textContent = String(params.blocks);
+  $('radiusVal').textContent = String(params.brushRadius);
+}
+
+function boot() {
+  scene = buildScene();
+  syncModeUI();
+  applyQuery();
+
+  const [w, h] = sizeFromQuality(params.quality);
+  W = w; H = h;
+  setupStage();
+  buildEngine();
+  bindUI();
+
+  state.time = clamp(state.time, 0, engine.duration);
+  engine.rebuild(state.time);
+  engine.draw(stageCtx, state.time);
+  updateUI(true);
+
+  // 暴露少量内部状态，便于在控制台/自动化里逐帧检查算法
+  window.__handdrawn = {
+    get engine() { return engine; },
+    get state() { return state; },
+    get params() { return params; },
+    seek(t) {
+      state.time = clamp(t, 0, engine.duration);
+      engine.rebuild(state.time);
+      engine.draw(stageCtx, state.time);
+      updateUI(true);
+    },
+    // 用与播放相同的方式推进（会走 advance 增量分支）
+    advanceTo(t) {
+      const end = clamp(t, 0, engine.duration);
+      for (let x = state.time; x < end; x += 1000 / FPS) {
+        engine.sync(Math.min(end, x));
+      }
+      engine.sync(end);
+      state.time = end;
+      engine.draw(stageCtx, end);
+      updateUI(true);
+    },
+    play: () => setPlaying(true),
+    pause: () => setPlaying(false),
+  };
+
+  requestAnimationFrame(tick);
+}
+
+boot();
+})();
+</script>
+</body>
+</html>

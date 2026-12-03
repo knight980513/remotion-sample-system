@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>工具总览 · SVG 转化与手绘动画</title>
+<style>
+  :root{--ink:#25241f;--muted:#777268;--line:#DDD6C6;--accent:#B5651D;--paper:#FBF9F4;--panel:#fff}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;color:var(--ink);background:var(--paper);height:100vh;display:flex;flex-direction:column}
+  header{padding:13px 22px;border-bottom:1px solid var(--line);background:#fff;flex:none}
+  header h1{margin:0;font-size:17px;font-weight:600}
+  header p{margin:5px 0 0;font-size:12px;color:var(--muted)}
+  header b{color:var(--accent)}
+  .app{flex:1;display:flex;min-height:0}
+  .catalog{width:400px;flex:0 0 400px;overflow:auto;padding:16px 16px 26px;border-right:1px solid var(--line);background:#fff;scrollbar-width:thin}
+  .viewer{flex:1;min-width:0;display:flex;flex-direction:column}
+  .vbar{height:44px;flex:none;display:flex;align-items:center;gap:10px;padding:0 14px;background:#FAF7F0;border-bottom:1px solid var(--line)}
+  .vbar .t{font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .vbar .grow{flex:1}
+  .vbar a{font-size:12px;text-decoration:none;color:var(--accent);border:1px solid var(--line);border-radius:6px;padding:5px 10px;background:#fff;white-space:nowrap}
+  .vbar a:hover{border-color:var(--accent)}
+  iframe{flex:1;width:100%;border:0;background:#fff}
+  section{margin-bottom:20px}
+  section h2{margin:0 0 4px;font-size:14px;font-weight:600;display:flex;align-items:center;gap:8px}
+  section h2 span{width:22px;height:22px;border-radius:6px;background:var(--accent);color:#fff;font-size:12px;display:inline-flex;align-items:center;justify-content:center}
+  .sdesc{font-size:11px;color:var(--muted);margin:0 0 9px;line-height:1.6}
+  .card{display:block;width:100%;text-align:left;border:1px solid var(--line);background:#fff;border-radius:8px;padding:10px 12px;margin-bottom:7px;cursor:pointer;color:inherit;font:inherit}
+  .card:hover{border-color:var(--accent);background:#FFFCF6}
+  .card.on{border-color:var(--accent);background:#FDF3E7;box-shadow:inset 3px 0 0 var(--accent)}
+  .card .ct{font-size:13px;font-weight:600;display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+  .card .ct em{font-style:normal;font-size:10px;font-weight:600;color:var(--accent);border:1px solid currentColor;border-radius:999px;padding:1px 6px;opacity:.85}
+  .card .cd{font-size:11px;color:var(--muted);line-height:1.6;margin-top:4px}
+  .card .cp{font-size:10px;color:#9C9588;font-family:Consolas,monospace;line-height:1.5;margin-top:5px;word-break:break-all}
+  .note{font-size:11px;color:#969086;line-height:1.7;padding:10px 12px;background:#FAF7F0;border-radius:8px;border-left:3px solid var(--accent)}
+  .note code{background:#F0E9DE;padding:1px 4px;border-radius:3px;font-size:10px;color:var(--ink)}
+  @media(max-width:900px){
+    body{height:auto}
+    .app{flex-direction:column}
+    .catalog{width:100%;flex:none;border-right:0;border-bottom:1px solid var(--line)}
+    .viewer{height:70vh}
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>SVG 转化与手绘动画 · 工具总览</h1>
+  <p><b>① PNG 转 SVG</b>（普通 / 完美） · <b>② SVG 绘制动画</b> · <b>③ PNG 直接绘制动画</b>（仅你指定的两张）。每张卡都写了详细路径，方便以后找。</p>
+</header>
+<div class="app">
+  <nav class="catalog">
+    <section>
+      <h2><span>1</span> PNG 转 SVG</h2>
+      <p class="sdesc">彩色位图转 SVG：普通版有损矢量，完美版像素级一致。</p>
+      <button class="card on" data-src="白板App/public/tools/bitmap-to-svg.html"><div class="ct">普通 SVG 转化 <em>有损矢量</em></div><div class="cd">VTracer（Rust/WASM）或 ImageTracer.js，输出彩色 fill 色块 SVG。</div><div class="cp">D:\remotion样本系统\白板App\public\tools\bitmap-to-svg.html</div></button>
+      <button class="card" data-src="白板App/public/tools/svg-perfect.html"><div class="ct">完美复刻 SVG <em>100%</em></div><div class="cd">嵌入原图或纯矢量逐像素色段，生成后逐像素校验 0 差。</div><div class="cp">D:\remotion样本系统\白板App\public\tools\svg-perfect.html</div></button>
+    </section>
+
+    <section>
+      <h2><span>2</span> SVG 绘制动画</h2>
+      <p class="sdesc">输入 SVG，栅格化后骨架追踪，分「纯黑白线稿 / 线稿+色块上色」两段播放。</p>
+      <button class="card" data-src="白板App/public/tools/svg-draw.html"><div class="ct">SVG 手绘绘制动画 <em>两段过程</em></div><div class="cd">骨架追踪逐笔画线 + 色块蛇形涂满，颜色跟着笔尖走。</div><div class="cp">D:\remotion样本系统\白板App\public\tools\svg-draw.html</div></button>
+    </section>
+
+    <section>
+      <h2><span>3</span> PNG 直接绘制动画</h2>
+      <p class="sdesc">不做矢量化，直接按像素揭示原图，保真度天然最高。只放你指定的两张。</p>
+      <button class="card" data-src="白板App/public/tools/nib-locked-hand-draw.html"><div class="ct">Nib-Locked 手绘跟随 <em>指定</em></div><div class="cd">单时钟驱动笔尖与显色，像素级 Voronoi，实体笔尖锚点。</div><div class="cp">D:\remotion样本系统\白板App\public\tools\nib-locked-hand-draw.html<br>源：D:\remotion样本系统\docs\nib-locked-hand-draw.html</div></button>
+      <button class="card" data-src="白板App/public/tools/hand-color-test.html"><div class="ct">手绘上色测试 <em>指定</em></div><div class="cd">手绘白板上色算法测试：contour-wipe / brush / 按色块涂满。</div><div class="cp">D:\remotion样本系统\白板App\public\tools\hand-color-test.html<br>源：D:\remotion样本系统\手绘上色测试.html</div></button>
+      <button class="card" data-src="白板App/public/tools/stream-ink-D.html"><div class="ct">流式笔迹 D · 融合版 <em>指定</em></div><div class="cd">大连通域 + 留白判据 + 自动抠图，固定单手，region/wipe/trail 多模式。</div><div class="cp">D:\remotion样本系统\白板App\public\tools\stream-ink-D.html</div></button>
+    </section>
+
+    <div class="note">根目录入口：<code>D:\remotion样本系统\index.html</code>；升级计划文档：<code>D:\remotion样本系统\docs\后续升级计划.md</code>。推荐在 <code>白板App</code> 目录 <code>npm run dev</code> 后访问 <code>/tools/index.html</code>（file:// 直开部分工具会被浏览器跨源限制挡住读像素）。</div>
+  </nav>
+
+  <main class="viewer">
+    <div class="vbar"><span class="t" id="curTitle">普通 SVG 转化</span><span class="grow"></span><a id="openNew" href="白板App/public/tools/bitmap-to-svg.html" target="_blank">新窗口打开 ↗</a></div>
+    <iframe id="frame" src="白板App/public/tools/bitmap-to-svg.html" title="工具预览"></iframe>
+  </main>
+</div>
+<script>
+(() => {
+  const frame=document.getElementById('frame');
+  document.querySelectorAll('.card').forEach(btn=>{
+    btn.addEventListener('click',()=>{
+      document.querySelectorAll('.card').forEach(b=>b.classList.remove('on'));
+      btn.classList.add('on');
+      const src=btn.dataset.src;
+      const title=btn.querySelector('.ct').childNodes[0].textContent.trim();
+      frame.src=src;
+      document.getElementById('curTitle').textContent=title;
+      document.getElementById('openNew').href=src;
+    });
+  });
+})();
+</script>
+</body>
+</html>

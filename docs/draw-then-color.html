@@ -1,0 +1,862 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>先描线 · 再左右来回上色</title>
+<style>
+  :root {
+    --bg: #0f1115; --panel: #191c23; --line: #333947;
+    --text: #e8ebf2; --muted: #98a1b3; --accent: #ffd23f;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+    font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; }
+  header { padding: 22px 20px 14px; text-align: center; border-bottom: 1px solid var(--line); }
+  h1 { margin: 0 0 6px; font-size: 22px; }
+  header p { margin: 0; color: var(--muted); font-size: 13px; }
+  .wrap { max-width: 960px; margin: 0 auto; padding: 20px; }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin-bottom: 16px; }
+  button, label.btn, select {
+    background: var(--panel); color: var(--text); border: 1px solid var(--line);
+    border-radius: 8px; padding: 9px 16px; font-size: 13px; cursor: pointer;
+  }
+  button:hover, label.btn:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); color: #1a1a1a; font-weight: 600; border-color: var(--accent); }
+  input[type=file] { display: none; }
+  .phase { text-align: center; font-size: 13px; color: var(--accent); margin: 6px 0 12px; min-height: 20px; }
+  .stage { background: #fff; border-radius: 12px; overflow: hidden; aspect-ratio: 4/3; }
+  .stage svg { width: 100%; height: 100%; display: block; }
+  .tips { margin-top: 16px; font-size: 12px; color: var(--muted); line-height: 1.8; }
+  .tips b { color: var(--text); }
+  code { background: #000; padding: 1px 5px; border-radius: 4px; color: #f6c177; }
+</style>
+</head>
+<body>
+<header>
+  <h1>先描线 · 再左右来回上色</h1>
+  <p>阶段① 手绘逐笔描线 → 阶段② 左右来回、从上往下把颜色刷出来</p>
+</header>
+
+<div class="wrap">
+  <div class="toolbar">
+    <button class="primary" id="play">▶ 播放</button>
+    <button id="replay">↻ 重播</button>
+    <select id="speed">
+      <option value="1">正常速度</option>
+      <option value="0.6">慢速</option>
+      <option value="1.6">快速</option>
+    </select>
+    <label class="btn">载入 SVG<input type="file" id="svgFile" accept=".svg" /></label>
+    <label class="btn">载入 PNG/JPG<input type="file" id="imgFile" accept="image/*" /></label>
+    <button id="autoMatte" style="display:none">✂ 自动抠图（去白底）</button>
+    <button id="autoTrace" style="display:none">✎ 自动描线（PNG→路径）</button>
+    <button id="demo">用内置示例</button>
+  </div>
+
+  <div class="phase" id="phase">准备就绪</div>
+
+  <div class="stage">
+    <svg id="stage" viewBox="0 0 800 600" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <mask id="colorMask" maskUnits="userSpaceOnUse">
+          <rect id="maskBg" x="0" y="0" width="800" height="600" fill="black" />
+          <path id="scribble" fill="none" stroke="white" stroke-width="60"
+                stroke-linecap="round" stroke-linejoin="round" />
+        </mask>
+      </defs>
+      <g id="fills" mask="url(#colorMask)"></g>
+      <g id="strokes"></g>
+      <image id="pen" visibility="hidden" pointer-events="none"
+             width="877" height="1414" preserveAspectRatio="xMinYMin meet" />
+    </svg>
+  </div>
+
+  <div class="tips">
+    <b>流程：</b>载入 PNG →（可选「自动抠图」去白底）→「自动描线」生成路径 → 播放。载入后是<b>空白白板</b>，图不会提前显示；手绘笔逐条描线，随后沿左右来回折线把颜色刷出来。<br />
+    <b>SVG：</b>也可以直接载入带色 SVG；只有 fill 的色块会自动补一条描边路径。<br />
+    <b>手绘笔：</b>使用 <code>docs/assets/hand-marker.png</code>（运行时自动抠白底），笔尖锚在素材左上角的笔头上，想换笔直接替换该图片。<br />
+    <b>上色方向：</b>左右来回、自上而下推进，且<b>每一行的左右端点都按该行色块的实际边界计算</b>（SVG 用 <code>isPointInFill</code>，位图用 alpha），笔不会扫到色块外面。想改方向就改 <code>makeAdaptiveScribble()</code>。<br />
+    <b>跳过规则：</b>内容覆盖率低于 10%（纯线稿/小色块）时不做左右扫动，颜色在描线结束后直接出现。
+  </div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  var stage   = document.getElementById("stage");
+  var fillsG  = document.getElementById("fills");
+  var strokesG= document.getElementById("strokes");
+  var scribble= document.getElementById("scribble");
+  var maskBg  = document.getElementById("maskBg");
+  var phaseEl = document.getElementById("phase");
+  var speedSel= document.getElementById("speed");
+  var current = { hasStrokes: false };
+  var timers  = [];
+
+  function clearTimers() { timers.forEach(clearTimeout); timers = []; }
+  function later(fn, ms) { timers.push(setTimeout(fn, ms)); }
+  function dur(ms) { return ms / parseFloat(speedSel.value); }
+
+  // 在指定矩形范围内左右来回、自上而下推进的"刷子"轨迹
+  // single=true 时只生成一条覆盖该矩形的直线（用于无需扫动的场合）
+  function makeScribblePath(x, y, w, h, single) {
+    if (single) {
+      scribble.setAttribute("stroke-width", (h * 3).toFixed(1));
+      return "M " + x.toFixed(1) + " " + (y + h / 2).toFixed(1) +
+             " L " + (x + w).toFixed(1) + " " + (y + h / 2).toFixed(1);
+    }
+    var rows = Math.max(3, Math.round(h / 70));
+    var step = h / rows;
+    var d = "M " + x.toFixed(1) + " " + y.toFixed(1);
+    for (var i = 0; i <= rows; i++) {
+      var yy = y + i * step;
+      var xx = (i % 2 === 0) ? x + w : x;
+      d += " L " + xx.toFixed(1) + " " + yy.toFixed(1);
+      if (i < rows) {
+        d += " L " + xx.toFixed(1) + " " + (y + (i + 1) * step).toFixed(1);
+      }
+    }
+    scribble.setAttribute("stroke-width", (step * 1.35).toFixed(1));
+    return d;
+  }
+
+  function setViewBox(W, H) {
+    stage.setAttribute("viewBox", "0 0 " + W + " " + H);
+    maskBg.setAttribute("width", W);
+    maskBg.setAttribute("height", H);
+    scribble.setAttribute("d", makeScribblePath(0, 0, W, H));
+  }
+
+  function wipeGroup(g) { while (g.firstChild) g.removeChild(g.firstChild); }
+
+  // 统计位图里真实内容的范围与覆盖率
+  function imageContentBBox(img) {
+    var W = img.naturalWidth, H = img.naturalHeight;
+    var cv = document.createElement("canvas");
+    cv.width = W; cv.height = H;
+    var c = cv.getContext("2d", { willReadFrequently: true });
+    c.drawImage(img, 0, 0);
+    var d = c.getImageData(0, 0, W, H).data;
+    var minX = W, minY = H, maxX = -1, maxY = -1, count = 0;
+    for (var y=0; y<H; y++) for (var x=0; x<W; x++) {
+      var i = (y*W+x)*4;
+      if (d[i+3] > 40) {
+        if (x<minX) minX=x;
+        if (x>maxX) maxX=x;
+        if (y<minY) minY=y;
+        if (y>maxY) maxY=y;
+        count++;
+      }
+    }
+    if (maxX < 0) return { x:0, y:0, w:W, h:H, ratio:0 };
+    return { x:minX, y:minY, w:maxX-minX+1, h:maxY-minY+1, ratio:count/(W*H) };
+  }
+
+  // 位图透明采样器：给定坐标返回 alpha
+  function makePixelSampler(img) {
+    var W = img.naturalWidth, H = img.naturalHeight;
+    var cv = document.createElement("canvas");
+    cv.width = W; cv.height = H;
+    var c = cv.getContext("2d", { willReadFrequently: true });
+    c.drawImage(img, 0, 0);
+    var d = c.getImageData(0, 0, W, H).data;
+    return function (x, y) {
+      var px = Math.round(x), py = Math.round(y);
+      if (px < 0 || py < 0 || px >= W || py >= H) return 0;
+      return d[(py*W + px) * 4 + 3];
+    };
+  }
+
+  // 每一行的实际有色区间：SVG 用 isPointInFill，位图用 alpha
+  function contentSpans(box, rows) {
+    var spans = [];
+    var stepY = box.h / rows;
+    var paths = Array.prototype.slice.call(fillsG.querySelectorAll("path"));
+    var hasImage = !!fillsG.querySelector("image");
+    for (var r = 0; r <= rows; r++) {
+      var y = box.y + r * stepY;
+      var minX = Infinity, maxX = -Infinity;
+      var samples = 90;
+      for (var i = 0; i <= samples; i++) {
+        var x = box.x + (i / samples) * box.w;
+        var inside = false;
+        for (var j = 0; j < paths.length; j++) {
+          try {
+            if (paths[j].isPointInFill(new DOMPoint(x, y))) { inside = true; break; }
+          } catch (e) {}
+        }
+        if (!inside && hasImage && current.alphaAt) {
+          inside = current.alphaAt(x, y) > 60;
+        }
+        if (inside) {
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+        }
+      }
+      if (!isFinite(minX)) {
+        var mid = box.x + box.w / 2;
+        spans.push({ y:y, x0:mid, x1:mid });
+      } else {
+        spans.push({ y:y, x0:minX, x1:maxX });
+      }
+    }
+    return spans;
+  }
+
+  // 按每行实际有色区间生成来回折线，笔不会扫出色块
+  function makeAdaptiveScribble(box) {
+    var rows = Math.max(4, Math.round(box.h / 60));
+    var spans = contentSpans(box, rows);
+    var d = "M " + spans[0].x0.toFixed(1) + " " + spans[0].y.toFixed(1);
+    for (var i = 0; i < spans.length; i++) {
+      var sp = spans[i];
+      var target = (i % 2 === 0) ? sp.x1 : sp.x0;
+      d += " L " + target.toFixed(1) + " " + sp.y.toFixed(1);
+      if (i < spans.length - 1) {
+        var nx = spans[i + 1];
+        var clamped = Math.max(nx.x0, Math.min(nx.x1, target));
+        d += " L " + clamped.toFixed(1) + " " + nx.y.toFixed(1);
+      }
+    }
+    scribble.setAttribute("stroke-width", ((box.h / rows) * 1.35).toFixed(1));
+    return d;
+  }
+
+  // 上色只在 SVG/图片内容的实际范围内左右扫；面积太小就跳过扫动
+  function computeColorPlan() {
+    var vb = stage.getAttribute("viewBox").trim().split(/[\s,]+/).map(Number);
+    var VW = vb[2] || 800, VH = vb[3] || 600;
+    var box = current.bbox;
+    if (!box) {
+      try {
+        var bb = fillsG.getBBox();
+        if (bb.width > 0 && bb.height > 0) {
+          box = { x:bb.x, y:bb.y, w:bb.width, h:bb.height, ratio:(bb.width*bb.height)/(VW*VH) };
+        }
+      } catch (e) {}
+    }
+    if (!box) box = { x:0, y:0, w:VW, h:VH, ratio:1 };
+
+    current.bbox = box; // 供笔的尺寸使用：笔按内容大小缩放，不按整张画布
+
+    var padX = Math.min(box.w * 0.06, 24), padY = Math.min(box.h * 0.06, 24);
+    var x = Math.max(0, box.x - padX), y = Math.max(0, box.y - padY);
+    var w = Math.min(VW - x, box.w + padX * 2);
+    var h = Math.min(VH - y, box.h + padY * 2);
+
+    if (box.ratio < 0.1) {
+      current.noSweep = true;
+      scribble.setAttribute("d", makeScribblePath(x, y, w, h, true));
+    } else {
+      current.noSweep = false;
+      scribble.setAttribute("d", makeAdaptiveScribble({ x:x, y:y, w:w, h:h }));
+    }
+  }
+
+  function resetAnim(el) {
+    el.getAnimations().forEach(function (a) { a.cancel(); });
+  }
+
+  function animateDraw(el, duration, delay) {
+    var len = el.getTotalLength() + "px";
+    el.style.strokeDasharray = len + " " + len;
+    el.style.strokeDashoffset = len;
+    return el.animate(
+      [{ strokeDashoffset: len }, { strokeDashoffset: "0px" }],
+      { duration: duration, delay: delay, fill: "forwards", easing: "ease-in-out" }
+    );
+  }
+
+  function readInherited(el, attr) {
+    var node = el;
+    while (node && node.nodeType === 1) {
+      var v = node.getAttribute(attr);
+      if (v) return v;
+      node = node.parentNode;
+    }
+    return null;
+  }
+
+  // 把 rect / circle / ellipse / polygon / polyline / line 转成 path 的 d
+  function shapeToPath(el) {
+    var tag = el.tagName.toLowerCase();
+    function num(name, def) {
+      var v = parseFloat(el.getAttribute(name));
+      return isNaN(v) ? def : v;
+    }
+    if (tag === "rect") {
+      var x=num("x",0), y=num("y",0), w=num("width",0), h=num("height",0), rx=num("rx",0);
+      if (!w || !h) return null;
+      if (rx) {
+        var ry=num("ry",rx);
+        return "M "+(x+rx)+" "+y+" H "+(x+w-rx)+" A "+rx+" "+ry+" 0 0 1 "+(x+w)+" "+(y+ry)+
+               " V "+(y+h-ry)+" A "+rx+" "+ry+" 0 0 1 "+(x+w-rx)+" "+(y+h)+
+               " H "+(x+rx)+" A "+rx+" "+ry+" 0 0 1 "+x+" "+(y+h-ry)+
+               " V "+(y+ry)+" A "+rx+" "+ry+" 0 0 1 "+(x+rx)+" "+y+" Z";
+      }
+      return "M "+x+" "+y+" H "+(x+w)+" V "+(y+h)+" H "+x+" Z";
+    }
+    if (tag === "circle") {
+      var cx=num("cx",0), cy=num("cy",0), r=num("r",0);
+      if (!r) return null;
+      return "M "+(cx-r)+" "+cy+" A "+r+" "+r+" 0 1 0 "+(cx+r)+" "+cy+
+             " A "+r+" "+r+" 0 1 0 "+(cx-r)+" "+cy+" Z";
+    }
+    if (tag === "ellipse") {
+      var ex=num("cx",0), ey=num("cy",0), rx=num("rx",0), ry=num("ry",0);
+      if (!rx || !ry) return null;
+      return "M "+(ex-rx)+" "+ey+" A "+rx+" "+ry+" 0 1 0 "+(ex+rx)+" "+ey+
+             " A "+rx+" "+ry+" 0 1 0 "+(ex-rx)+" "+ey+" Z";
+    }
+    if (tag === "polygon" || tag === "polyline") {
+      var pts=(el.getAttribute("points")||"").trim().split(/[\s,]+/).map(Number);
+      if (pts.length < 4) return null;
+      var dp="M "+pts[0]+" "+pts[1];
+      for (var i=2;i<pts.length;i+=2) dp += " L "+pts[i]+" "+pts[i+1];
+      return tag === "polygon" ? dp + " Z" : dp;
+    }
+    if (tag === "line") {
+      return "M "+num("x1",0)+" "+num("y1",0)+" L "+num("x2",0)+" "+num("y2",0);
+    }
+    return null;
+  }
+
+  function isDarkColor(c) {
+    if (!c) return false;
+    c = String(c).trim().toLowerCase();
+    if (c === "black" || c === "#000" || c === "#000000") return true;
+    if (c.charAt(0) === "#") {
+      var h = c.slice(1);
+      if (h.length === 3) h = h[0]+h[0]+h[1]+h[1]+h[2]+h[2];
+      if (h.length === 6) {
+        var r=parseInt(h.slice(0,2),16), g=parseInt(h.slice(2,4),16), b=parseInt(h.slice(4,6),16);
+        return (0.299*r + 0.587*g + 0.114*b) < 140;
+      }
+    }
+    var m = c.match(/rgb\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/);
+    if (m) return (0.299*(+m[1]) + 0.587*(+m[2]) + 0.114*(+m[3])) < 140;
+    return false;
+  }
+
+  // 把载入的 SVG 拆成 描线层 / 上色层
+  function loadSVG(text) {
+    var doc = new DOMParser().parseFromString(text, "image/svg+xml");
+    var root = doc.documentElement;
+    var vb = (root.getAttribute("viewBox") || "0 0 800 600").trim().split(/[\s,]+/).map(Number);
+    var W = vb[2] || 800, H = vb[3] || 600;
+    setViewBox(W, H);
+    wipeGroup(fillsG); wipeGroup(strokesG);
+
+    var paths = root.querySelectorAll("path, rect, circle, ellipse, polygon, polyline, line");
+    var strokeCount = 0;
+    Array.prototype.forEach.call(paths, function (p) {
+      var d = p.getAttribute("d") || shapeToPath(p);
+      if (!d) return;
+      var fill = readInherited(p, "fill");
+      var stroke = readInherited(p, "stroke");
+
+      var hasFill = !!(fill && fill !== "none" && fill !== "transparent");
+      var hasStroke = !!(stroke && stroke !== "none" && stroke !== "transparent");
+
+      // 上色层：有 fill 且不是 none
+      if (hasFill) {
+        var f = document.createElementNS("http://www.w3.org/2000/svg", "path");
+        f.setAttribute("d", d);
+        f.setAttribute("fill", fill);
+        f.setAttribute("stroke", "none");
+        fillsG.appendChild(f);
+      }
+      // 描线层：有 stroke 用它；只有 fill 的色块自动补一条深色描边，保证能逐笔描线
+      if (hasStroke || hasFill) {
+        var s = document.createElementNS("http://www.w3.org/2000/svg", "path");
+        s.setAttribute("d", d);
+        s.setAttribute("fill", "none");
+        s.setAttribute("stroke", (hasStroke && isDarkColor(stroke)) ? stroke : "#222222");
+        var sw = hasStroke ? (parseFloat(readInherited(p, "stroke-width")) || 3) : 2.5;
+        s.setAttribute("stroke-width", sw);
+        s.setAttribute("stroke-linecap", "round");
+        s.setAttribute("stroke-linejoin", "round");
+        strokesG.appendChild(s);
+        strokeCount++;
+      }
+    });
+
+    current.hasStrokes = strokeCount > 0;
+    current.bbox = null;
+    current.alphaAt = null;
+    computeColorPlan();
+    hideAll();
+    phaseEl.textContent = "已载入：" + paths.length + " 条路径（描线 " + strokeCount + " 条）· 点播放";
+  }
+
+  function loadImage(src) {
+    wipeGroup(fillsG); wipeGroup(strokesG);
+    phaseEl.textContent = "图片载入中…";
+    var probe = new Image();
+    probe.onload = function () {
+      var W = probe.naturalWidth, H = probe.naturalHeight;
+      setViewBox(W, H);
+      var img = document.createElementNS("http://www.w3.org/2000/svg", "image");
+      img.setAttribute("href", src);
+      img.setAttribute("x", 0); img.setAttribute("y", 0);
+      img.setAttribute("width", W); img.setAttribute("height", H);
+      fillsG.appendChild(img);
+      current.hasStrokes = false;
+      current.img = probe;
+      document.getElementById("autoTrace").style.display = "";
+      phaseEl.textContent = "已载入 " + W + "×" + H + " 图片 · 可先「自动抠图」再去描线，或直接播放（仅上色）";
+      document.getElementById("autoMatte").style.display = "";
+      current.bbox = imageContentBBox(probe);
+      current.alphaAt = makePixelSampler(probe);
+      computeColorPlan();
+      hideAll();
+    };
+    probe.src = src;
+  }
+
+  // 从四边 flood-fill，只把与边界连通的近白背景变透明（内部白色区域保留）
+  function autoMatte() {
+    if (!current.img) { phaseEl.textContent = "请先载入 PNG/JPG"; return; }
+    phaseEl.textContent = "抠图中…";
+    var img = current.img;
+    var W = img.naturalWidth, H = img.naturalHeight;
+    var cv = document.createElement("canvas");
+    cv.width = W; cv.height = H;
+    var ctx = cv.getContext("2d", { willReadFrequently: true });
+    ctx.drawImage(img, 0, 0);
+    var im = ctx.getImageData(0, 0, W, H), d = im.data;
+    var visited = new Uint8Array(W * H), stack = [];
+    for (var x = 0; x < W; x++) { stack.push(x); stack.push((H - 1) * W + x); }
+    for (var y = 0; y < H; y++) { stack.push(y * W); stack.push(y * W + W - 1); }
+    function isBg(i) {
+      var r = d[i], g = d[i + 1], b = d[i + 2];
+      var lum = 0.299 * r + 0.587 * g + 0.114 * b;
+      var mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+      return lum > 232 && (mx - mn) < 20;
+    }
+    while (stack.length) {
+      var idx = stack.pop();
+      if (idx < 0 || idx >= W * H || visited[idx]) continue;
+      visited[idx] = 1;
+      if (!isBg(idx * 4)) continue;
+      d[idx * 4 + 3] = 0;
+      var px = idx % W, py = (idx / W) | 0;
+      if (px > 0) stack.push(idx - 1);
+      if (px < W - 1) stack.push(idx + 1);
+      if (py > 0) stack.push(idx - W);
+      if (py < H - 1) stack.push(idx + W);
+    }
+    ctx.putImageData(im, 0, 0);
+    var url = cv.toDataURL("image/png");
+    Array.prototype.forEach.call(fillsG.querySelectorAll("image"), function (node) {
+      node.setAttribute("href", url);
+    });
+    var probe = new Image();
+    probe.onload = function () {
+      current.img = probe;
+      current.bbox = imageContentBBox(probe);
+      current.alphaAt = makePixelSampler(probe);
+      computeColorPlan();
+      hideAll();
+      phaseEl.textContent = "抠图完成：白底已透明 · 可继续描线";
+    };
+    probe.src = url;
+  }
+
+  function buildDemo() {
+    // 内置示例：一颗星，既有 fill 又有 stroke
+    var cx = 400, cy = 300, R = 230, r = 100, pts = 5, step = Math.PI / pts, d = "";
+    for (var i = 0; i < pts * 2; i++) {
+      var rad = (i % 2 === 0) ? R : r;
+      var a = -Math.PI / 2 + i * step;
+      d += (i === 0 ? "M " : "L ") + (cx + rad * Math.cos(a)).toFixed(1) + " " +
+           (cy + rad * Math.sin(a)).toFixed(1) + " ";
+    }
+    d += "Z";
+    setViewBox(800, 600);
+    wipeGroup(fillsG); wipeGroup(strokesG);
+
+    var f = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    f.setAttribute("d", d); f.setAttribute("fill", "#ffd23f"); f.setAttribute("stroke", "none");
+    fillsG.appendChild(f);
+    var s = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    s.setAttribute("d", d); s.setAttribute("fill", "none"); s.setAttribute("stroke", "#222");
+    s.setAttribute("stroke-width", "4"); s.setAttribute("stroke-linecap", "round");
+    s.setAttribute("stroke-linejoin", "round");
+    strokesG.appendChild(s);
+    current.hasStrokes = true;
+    current.bbox = null;
+    current.alphaAt = null;
+    computeColorPlan();
+    hideAll();
+    phaseEl.textContent = "内置示例已就绪 · 点播放";
+  }
+
+  // ---- PNG 自动描线：提取暗色线条的骨架，转成可绘制的 path ----
+  // 轻度平滑（移动平均），去掉像素网格造成的锯齿
+  function smoothPoints(pts, iters) {
+    var p = pts;
+    for (var k=0; k<iters; k++) {
+      var q = [p[0]];
+      for (var i=1; i<p.length-1; i++) {
+        q.push([
+          p[i-1][0]*0.1 + p[i][0]*0.8 + p[i+1][0]*0.1,
+          p[i-1][1]*0.1 + p[i][1]*0.8 + p[i+1][1]*0.1
+        ]);
+      }
+      q.push(p[p.length-1]);
+      p = q;
+    }
+    return p;
+  }
+
+  function dpSimplify(pts, eps) {
+    if (pts.length < 3) return pts;
+    var ax = pts[0][0], ay = pts[0][1], bx = pts[pts.length-1][0], by = pts[pts.length-1][1];
+    var dx = bx-ax, dy = by-ay, len2 = dx*dx+dy*dy;
+    var maxD = -1, maxI = 0;
+    for (var i=1; i<pts.length-1; i++) {
+      var px=pts[i][0], py=pts[i][1];
+      var t = len2 ? ((px-ax)*dx+(py-ay)*dy)/len2 : 0;
+      t = Math.max(0, Math.min(1, t));
+      var ex=ax+t*dx, ey=ay+t*dy;
+      var dist=Math.hypot(px-ex, py-ey);
+      if (dist>maxD) { maxD=dist; maxI=i; }
+    }
+    if (maxD <= eps) return [pts[0], pts[pts.length-1]];
+    return dpSimplify(pts.slice(0,maxI+1), eps).slice(0,-1)
+      .concat(dpSimplify(pts.slice(maxI), eps));
+  }
+
+  function autoTrace() {
+    if (!current.img) { phaseEl.textContent = "请先载入 PNG/JPG"; return; }
+    phaseEl.textContent = "正在提取线条骨架…";
+    var img = current.img;
+    var MAX = 800;
+    var scale = Math.min(1, MAX / Math.max(img.naturalWidth, img.naturalHeight));
+    var W = Math.max(1, Math.round(img.naturalWidth * scale));
+    var H = Math.max(1, Math.round(img.naturalHeight * scale));
+    var cv = document.createElement("canvas");
+    cv.width = W; cv.height = H;
+    var ctx = cv.getContext("2d", { willReadFrequently: true });
+    ctx.drawImage(img, 0, 0, W, H);
+    var data = ctx.getImageData(0, 0, W, H).data;
+    var b = new Uint8Array(W*H);
+    for (var y=0; y<H; y++) for (var x=0; x<W; x++) {
+      var i=(y*W+x)*4;
+      var lum = 0.299*data[i] + 0.587*data[i+1] + 0.114*data[i+2];
+      // 跳过透明像素（抠图后的背景），只取深色线条
+      b[y*W+x] = (data[i+3] > 128 && lum < 95) ? 1 : 0;
+    }
+
+    // Zhang-Suen 细化：把粗线压成 1px 骨架
+    var guard = 0, changed = true;
+    while (changed && guard++ < 50) {
+      changed = false;
+      for (var pass=0; pass<2; pass++) {
+        var del = [];
+        for (var yy=1; yy<H-1; yy++) for (var xx=1; xx<W-1; xx++) {
+          if (!b[yy*W+xx]) continue;
+          var p2=b[(yy-1)*W+xx],   p3=b[(yy-1)*W+xx+1], p4=b[yy*W+xx+1],
+              p5=b[(yy+1)*W+xx+1], p6=b[(yy+1)*W+xx],   p7=b[(yy+1)*W+xx-1],
+              p8=b[yy*W+xx-1],     p9=b[(yy-1)*W+xx-1];
+          var nb=p2+p3+p4+p5+p6+p7+p8+p9;
+          if (nb<2 || nb>6) continue;
+          var seq=[p2,p3,p4,p5,p6,p7,p8,p9,p2], s=0;
+          for (var k=0;k<8;k++) if (seq[k]===0 && seq[k+1]===1) s++;
+          if (s!==1) continue;
+          if (pass===0) { if (p2*p4*p6 || p4*p6*p8) continue; }
+          else          { if (p2*p4*p8 || p2*p6*p8) continue; }
+          del.push(yy*W+xx);
+        }
+        if (del.length) {
+          for (var q=0;q<del.length;q++) b[del[q]]=0;
+          changed = true;
+        }
+      }
+    }
+
+    // 把骨架像素串成折线
+    var visited = new Uint8Array(W*H);
+    function unvisitedNeighbors(cx, cy) {
+      var out=[];
+      for (var dy=-1;dy<=1;dy++) for (var dx=-1;dx<=1;dx++) {
+        if (!dx && !dy) continue;
+        var nx=cx+dx, ny=cy+dy;
+        if (nx>=0&&ny>=0&&nx<W&&ny<H && b[ny*W+nx] && !visited[ny*W+nx]) out.push([nx,ny]);
+      }
+      return out;
+    }
+    function traceFrom(sx, sy) {
+      var pts=[[sx,sy]]; visited[sy*W+sx]=1;
+      var cx=sx, cy=sy, step=0;
+      while (step++ < 20000) {
+        var ns=unvisitedNeighbors(cx,cy);
+        if (!ns.length) break;
+        var prev=pts.length>1?pts[pts.length-2]:null;
+        var best=ns[0], bestScore=-Infinity;
+        for (var i=0;i<ns.length;i++) {
+          var score=0;
+          if (prev) score=(cx-prev[0])*(ns[i][0]-cx)+(cy-prev[1])*(ns[i][1]-cy);
+          if (score>bestScore) { bestScore=score; best=ns[i]; }
+        }
+        cx=best[0]; cy=best[1];
+        visited[cy*W+cx]=1;
+        pts.push([cx,cy]);
+        if (pts.length>3 && Math.abs(cx-pts[0][0])<=1 && Math.abs(cy-pts[0][1])<=1) break;
+      }
+      return pts;
+    }
+
+    var lines=[];
+    // 先找端点（度数<=1）
+    for (var y2=0;y2<H;y2++) for (var x2=0;x2<W;x2++) {
+      if (!b[y2*W+x2] || visited[y2*W+x2]) continue;
+      var deg=0;
+      for (var dy2=-1;dy2<=1;dy2++) for (var dx2=-1;dx2<=1;dx2++) {
+        if (!dx2 && !dy2) continue;
+        var nx2=x2+dx2, ny2=y2+dy2;
+        if (nx2>=0&&ny2>=0&&nx2<W&&ny2<H && b[ny2*W+nx2]) deg++;
+      }
+      if (deg<=1) lines.push(traceFrom(x2,y2));
+    }
+    // 再处理闭合环
+    for (var y3=0;y3<H;y3++) for (var x3=0;x3<W;x3++) {
+      if (b[y3*W+x3] && !visited[y3*W+x3]) lines.push(traceFrom(x3,y3));
+    }
+
+    // 转回原图坐标，生成 path
+    wipeGroup(strokesG);
+    var inv = 1/scale, sw = Math.max(1.5, 2.4/scale);
+    var count=0;
+    lines.forEach(function (pts) {
+      if (pts.length < 4) return;
+      var simp = dpSimplify(pts, 1.5);
+      if (simp.length < 2) return;
+      var plen = 0;
+      for (var pi=1; pi<simp.length; pi++) {
+        plen += Math.hypot(simp[pi][0]-simp[pi-1][0], simp[pi][1]-simp[pi-1][1]);
+      }
+      if (plen * inv < 10) return; // 过滤小碎片
+      var scaled = simp.map(function (p) { return [p[0]*inv, p[1]*inv]; });
+      scaled = smoothPoints(scaled, 1); // 只做一次轻度平滑，保留手绘感
+      var d = "M " + scaled.map(function (p) {
+        return p[0].toFixed(1) + " " + p[1].toFixed(1);
+      }).join(" L ");
+      var s = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      s.setAttribute("d", d);
+      s.setAttribute("fill", "none");
+      s.setAttribute("stroke", "#222222");
+      s.setAttribute("stroke-width", sw.toFixed(2));
+      s.setAttribute("stroke-linecap", "round");
+      s.setAttribute("stroke-linejoin", "round");
+      strokesG.appendChild(s);
+      count++;
+    });
+    current.hasStrokes = count > 0;
+    computeColorPlan();
+    hideAll();
+    phaseEl.textContent = "描线完成：生成 " + count + " 条路径 · 点播放看「先描线再上色」";
+  }
+
+  var runId = 0;
+  var pen = document.getElementById("pen");
+  var PEN_W = 877, PEN_H = 1414, PEN_TIP_X = 15, PEN_TIP_Y = 8;
+
+  // 笔的尺寸跟随图形内容，而不是整张画布，避免小色块上笔大得离谱
+  function penScale() {
+    var vb = stage.getAttribute("viewBox").trim().split(/[\s,]+/).map(Number);
+    var VH = vb[3] || 600;
+    var box = current.bbox;
+    var ref = box ? Math.min(box.w, box.h) : VH;
+    var targetH = Math.max(16, Math.min(ref * 0.5, VH * 0.2));
+    return targetH / PEN_H;
+  }
+
+  // 把笔尖放到路径当前绘制位置（笔尖锚在素材左上角的笔头上）
+  function placePen(pathEl, len, t) {
+    var pt = pathEl.getPointAtLength(len * t);
+    var s = penScale();
+    pen.setAttribute("transform",
+      "translate(" + pt.x.toFixed(2) + "," + pt.y.toFixed(2) + ") " +
+      "scale(" + s.toFixed(4) + ") translate(" + (-PEN_TIP_X) + "," + (-PEN_TIP_Y) + ")");
+  }
+
+  // 载入时全部藏起来：白板从空白开始，图上不能有东西
+  function hideAll() {
+    Array.prototype.forEach.call(strokesG.children, function (p) {
+      var len = p.getTotalLength();
+      p.style.strokeDasharray = len + "px " + len + "px";
+      p.style.strokeDashoffset = len + "px";
+    });
+    var sl = scribble.getTotalLength();
+    scribble.style.strokeDasharray = sl + "px " + sl + "px";
+    scribble.style.strokeDashoffset = sl + "px";
+    pen.setAttribute("visibility", "hidden");
+  }
+
+  // 现场把马克笔素材的白底抠掉，作为手绘笔使用
+  function preparePen() {
+    var im = new Image();
+    im.onload = function () {
+      var W = im.width, H = im.height;
+      var cv = document.createElement("canvas");
+      cv.width = W; cv.height = H;
+      var ctx = cv.getContext("2d", { willReadFrequently: true });
+      ctx.drawImage(im, 0, 0);
+      var idata = ctx.getImageData(0, 0, W, H), d = idata.data;
+      var vis = new Uint8Array(W*H), st = [];
+      for (var x=0;x<W;x++){ st.push(x); st.push((H-1)*W+x); }
+      for (var y=0;y<H;y++){ st.push(y*W); st.push(y*W+W-1); }
+      function bg(i){
+        var r=d[i], g=d[i+1], b=d[i+2];
+        var l=.299*r+.587*g+.114*b, mx=Math.max(r,g,b), mn=Math.min(r,g,b);
+        return l>232 && (mx-mn)<20;
+      }
+      while (st.length) {
+        var k=st.pop();
+        if (k<0||k>=W*H||vis[k]) continue;
+        vis[k]=1;
+        if (!bg(k*4)) continue;
+        d[k*4+3]=0;
+        var px=k%W, py=(k/W)|0;
+        if (px>0) st.push(k-1);
+        if (px<W-1) st.push(k+1);
+        if (py>0) st.push(k-W);
+        if (py<H-1) st.push(k+W);
+      }
+      ctx.putImageData(idata,0,0);
+      pen.setAttribute("href", cv.toDataURL("image/png"));
+    };
+    im.src = "assets/hand-marker.png";
+  }
+
+  // 严格单笔顺序：一条画完再画下一条，笔尖跟随
+  function animateSequential(paths, perDur, token, done) {
+    var i = 0;
+    function startNext() {
+      if (token !== runId) return;
+      if (i >= paths.length) { done(); return; }
+      var p = paths[i];
+      var len = p.getTotalLength();
+      p.style.strokeDasharray = len + "px " + len + "px";
+      p.style.strokeDashoffset = len + "px";
+      var t0 = null;
+      function frame(ts) {
+        if (token !== runId) return;
+        if (t0 === null) t0 = ts;
+        var t = Math.min(1, (ts - t0) / perDur);
+        p.style.strokeDashoffset = (len * (1 - t)) + "px";
+        placePen(p, len, t);
+        if (t < 1) requestAnimationFrame(frame);
+        else { i++; startNext(); }
+      }
+      requestAnimationFrame(frame);
+    }
+    startNext();
+  }
+
+  function animateScribble(token, duration, done) {
+    var len = scribble.getTotalLength();
+    scribble.style.strokeDasharray = len + "px " + len + "px";
+    scribble.style.strokeDashoffset = len + "px";
+    var t0 = null;
+    function frame(ts) {
+      if (token !== runId) return;
+      if (t0 === null) t0 = ts;
+      var t = Math.min(1, (ts - t0) / duration);
+      scribble.style.strokeDashoffset = (len * (1 - t)) + "px";
+      placePen(scribble, len, t);
+      if (t < 1) requestAnimationFrame(frame);
+      else done();
+    }
+    requestAnimationFrame(frame);
+  }
+
+  function play() {
+    runId++;
+    var token = runId;
+    clearTimers();
+    resetAnim(scribble);
+    Array.prototype.forEach.call(strokesG.children, resetAnim);
+    pen.setAttribute("visibility", "hidden");
+
+    var colorDur = dur(1600);
+    var paths = Array.prototype.slice.call(strokesG.children);
+    var perDur = Math.max(dur(70), Math.min(dur(400), dur(1500) / Math.max(1, paths.length)));
+
+    // 先把所有路径藏起来，否则轮到它之前会整条可见
+    paths.forEach(function (p) {
+      var len = p.getTotalLength();
+      p.style.strokeDasharray = len + "px " + len + "px";
+      p.style.strokeDashoffset = len + "px";
+    });
+
+    if (paths.length) {
+      phaseEl.textContent = "① 手绘描线中…（单笔顺序）";
+      pen.setAttribute("visibility", "visible");
+      animateSequential(paths, perDur, token, function () {
+        if (current.noSweep) {
+          scribble.style.strokeDashoffset = "0px";
+          pen.setAttribute("visibility", "hidden");
+          phaseEl.textContent = "完成（无大面积色块，跳过左右扫动）";
+          return;
+        }
+        phaseEl.textContent = "② 左右来回、从上往下上色中…";
+        pen.setAttribute("visibility", "visible");
+        animateScribble(token, colorDur, function () {
+          pen.setAttribute("visibility", "hidden");
+          phaseEl.textContent = "完成";
+        });
+      });
+    } else {
+      if (current.noSweep) {
+        scribble.style.strokeDashoffset = "0px";
+        phaseEl.textContent = "完成（无大面积色块，跳过左右扫动）";
+        return;
+      }
+      phaseEl.textContent = "② 左右来回、从上往下上色中…";
+      pen.setAttribute("visibility", "visible");
+      animateScribble(token, colorDur, function () {
+        pen.setAttribute("visibility", "hidden");
+        phaseEl.textContent = "完成";
+      });
+    }
+  }
+
+  document.getElementById("play").addEventListener("click", play);
+  document.getElementById("replay").addEventListener("click", play);
+  document.getElementById("autoTrace").addEventListener("click", autoTrace);
+  document.getElementById("autoMatte").addEventListener("click", autoMatte);
+  document.getElementById("demo").addEventListener("click", function () {
+    document.getElementById("autoTrace").style.display = "none";
+    document.getElementById("autoMatte").style.display = "none";
+    current.img = null;
+    buildDemo();
+  });
+  document.getElementById("svgFile").addEventListener("change", function (e) {
+    var file = e.target.files[0]; if (!file) return;
+    var reader = new FileReader();
+    reader.onload = function () {
+      document.getElementById("autoTrace").style.display = "none";
+      document.getElementById("autoMatte").style.display = "none";
+      current.img = null;
+      loadSVG(String(reader.result));
+    };
+    reader.readAsText(file);
+  });
+  document.getElementById("imgFile").addEventListener("change", function (e) {
+    var file = e.target.files[0]; if (!file) return;
+    var reader = new FileReader();
+    reader.onload = function () { loadImage(String(reader.result)); };
+    reader.readAsDataURL(file);
+  });
+
+  preparePen();
+  buildDemo();
+})();
+</script>
+</body>
+</html>

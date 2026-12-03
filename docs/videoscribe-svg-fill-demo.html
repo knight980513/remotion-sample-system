@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>VideoScribe 式 SVG 路径上色 · 三种做法演示</title>
+<style>
+  :root {
+    --bg: #0f1115;
+    --panel: #191c23;
+    --panel-2: #222631;
+    --line: #333947;
+    --text: #e8ebf2;
+    --muted: #98a1b3;
+    --accent: #ffd23f;
+    --accent-2: #4dd0e1;
+    --ink: #ffffff;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    line-height: 1.6;
+  }
+  header {
+    padding: 32px 24px 20px;
+    text-align: center;
+    border-bottom: 1px solid var(--line);
+  }
+  h1 { margin: 0 0 8px; font-size: 26px; }
+  header p { margin: 0; color: var(--muted); font-size: 14px; }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 24px; }
+  .toolbar { text-align: center; margin-bottom: 28px; }
+  button {
+    background: var(--panel-2);
+    color: var(--text);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 9px 18px;
+    font-size: 14px;
+    cursor: pointer;
+    transition: background .15s, border-color .15s;
+  }
+  button:hover { background: #2c3240; border-color: var(--accent); }
+  button.primary { background: var(--accent); color: #1a1a1a; border-color: var(--accent); font-weight: 600; }
+  button.primary:hover { background: #ffdc6b; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px; }
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 18px;
+    display: flex;
+    flex-direction: column;
+  }
+  .card h2 { font-size: 17px; margin: 0 0 4px; }
+  .tag { font-size: 11px; color: var(--accent-2); letter-spacing: .5px; }
+  .desc { font-size: 13px; color: var(--muted); margin: 10px 0 14px; flex: 1; }
+  .stage {
+    background: #fff;
+    border-radius: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    aspect-ratio: 1 / 1;
+    overflow: hidden;
+  }
+  .stage svg { width: 100%; height: 100%; display: block; }
+  .card footer { margin-top: 14px; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .card footer small { color: var(--muted); font-size: 11px; }
+  .note {
+    margin-top: 28px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-left: 3px solid var(--accent);
+    border-radius: 8px;
+    padding: 16px 20px;
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .note b { color: var(--text); }
+  code { background: #000; padding: 1px 5px; border-radius: 4px; font-size: 12px; color: #f6c177; }
+</style>
+</head>
+<body>
+<header>
+  <h1>VideoScribe 式 SVG 路径上色 · 三种做法</h1>
+  <p>依次演示：① 纯轮廓描绘 → ② 填充色弹出 → ③ 透明引导路径逐渐揭示色块</p>
+</header>
+
+<div class="wrap">
+  <div class="toolbar">
+    <button class="primary" id="playAll">▶ 依次播放全部</button>
+    <button id="replayAll">↻ 全部重置并重播</button>
+  </div>
+
+  <div class="grid">
+    <!-- ① 轮廓描绘 -->
+    <section class="card" id="card1">
+      <span class="tag">METHOD 1 · OUTLINE DRAW</span>
+      <h2>① 只画轮廓（basic stroke）</h2>
+      <p class="desc">钢笔工具描出的 <code>fill="none"</code> 路径。用 <code>stroke-dasharray</code> + <code>stroke-dashoffset</code> 让 VideoScribe「一笔一笔」画出来。这是最基础的一层。</p>
+      <div class="stage">
+        <svg viewBox="0 0 200 200" aria-label="轮廓描绘">
+          <path id="p1-outline" fill="none" stroke="#222" stroke-width="3" stroke-linejoin="round" />
+        </svg>
+      </div>
+      <footer>
+        <small>轮廓先于填充</small>
+        <button data-replay="1">重播</button>
+      </footer>
+    </section>
+
+    <!-- ② 填充弹出 -->
+    <section class="card" id="card2">
+      <span class="tag">METHOD 2 · FILL POP-UP</span>
+      <h2>② 轮廓画完，色块弹出</h2>
+      <p class="desc">VideoScribe 填充工具的默认行为：色块放在描边图层<b>下方</b>，等轮廓画完后直接 <code>opacity: 0 → 1</code> 出现，不会跟着笔画走。</p>
+      <div class="stage">
+        <svg viewBox="0 0 200 200" aria-label="填充弹出">
+          <path id="p2-fill" fill="#ffd23f" stroke="none" />
+          <path id="p2-outline" fill="none" stroke="#222" stroke-width="3" stroke-linejoin="round" />
+        </svg>
+      </div>
+      <footer>
+        <small>fill 在 stroke 之后出现</small>
+        <button data-replay="2">重播</button>
+      </footer>
+    </section>
+
+    <!-- ③ 涂鸦揭示 -->
+    <section class="card" id="card3">
+      <span class="tag">METHOD 3 · SCRIBBLE REVEAL</span>
+      <h2>③ 透明引导路径揭示色块</h2>
+      <p class="desc">对应官方「White Stroke」技巧：一条<b>足够粗、白色</b>的来回涂鸦路径作为 <code>&lt;mask&gt;</code>，它画到哪里，下面的实色块就显到哪里——实现「边画边上色」。</p>
+      <div class="stage">
+        <svg viewBox="0 0 200 200" aria-label="涂鸦揭示">
+          <defs>
+            <mask id="scribbleMask">
+              <rect width="200" height="200" fill="black" />
+              <path id="p3-scribble" fill="none" stroke="white" stroke-width="46"
+                    stroke-linecap="round" stroke-linejoin="round" />
+            </mask>
+          </defs>
+          <path id="p3-fill" fill="#4dd0e1" stroke="none" mask="url(#scribbleMask)" />
+          <path id="p3-outline" fill="none" stroke="#222" stroke-width="3" stroke-linejoin="round" />
+        </svg>
+      </div>
+      <footer>
+        <small>白色粗线 = 画笔</small>
+        <button data-replay="3">重播</button>
+      </footer>
+    </section>
+  </div>
+
+  <div class="note">
+    <b>关键规则（来自 VideoScribe 官方文档）：</b><br />
+    • 用填充工具上的颜色会在轮廓画完后「pop up」突然出现；想让颜色也像描边一样被画出来，必须自己用线条去填（Here: 用粗 scribble 路径做遮罩）。<br />
+    • SVG 里笔刷/手绘线没有 stroke，需在同一位置复制一条 <code>basic</code> 描边、加粗盖住原笔刷、再把透明度设为 0%，让 VideoScribe 沿这条透明线画。<br />
+    • 图层顺序决定绘制顺序（Illustrator 的 Layers 面板自下而上），避免嵌套图层。<br />
+    • 保存 SVG 用 <code>Save as</code>，Image Location = <code>Embed</code>，CSS Properties = <code>Presentation Attributes</code>。
+  </div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  // 生成一个五角星路径（中心 cx,cy，外半径 R，内半径 r）
+  function makeStarPath(cx, cy, R, r, points) {
+    points = points || 5;
+    var step = Math.PI / points;
+    var d = "";
+    for (var i = 0; i < points * 2; i++) {
+      var radius = (i % 2 === 0) ? R : r;
+      var a = -Math.PI / 2 + i * step;
+      var x = cx + radius * Math.cos(a);
+      var y = cy + radius * Math.sin(a);
+      d += (i === 0 ? "M " : "L ") + x.toFixed(2) + " " + y.toFixed(2) + " ";
+    }
+    return d.trim() + " Z";
+  }
+
+  // 生成一条覆盖画面的来回涂鸦路径（作为 mask 的画笔轨迹）
+  function makeScribblePath() {
+    var rows = [20, 60, 100, 140, 180];
+    var d = "M 8 " + rows[0];
+    for (var i = 0; i < rows.length; i++) {
+      var y = rows[i];
+      if (i % 2 === 0) d += " L 192 " + y;
+      else d += " L 8 " + y;
+      if (i < rows.length - 1) {
+        var y2 = rows[i + 1];
+        if (i % 2 === 0) d += " L 192 " + y2;
+        else d += " L 8 " + y2;
+      }
+    }
+    return d;
+  }
+
+  var star = makeStarPath(100, 100, 88, 38, 5);
+  var scribble = makeScribblePath();
+
+  // 写入路径数据
+  ["p1-outline", "p2-outline", "p2-fill", "p3-outline", "p3-fill"].forEach(function (id) {
+    document.getElementById(id).setAttribute("d", star);
+  });
+  document.getElementById("p3-scribble").setAttribute("d", scribble);
+
+  function setHidden(pathEl) {
+    pathEl.getAnimations().forEach(function (a) { a.cancel(); });
+    var len = pathEl.getTotalLength();
+    pathEl.style.strokeDasharray = len + "px " + len + "px";
+    pathEl.style.strokeDashoffset = len + "px";
+    return len;
+  }
+
+  function draw(pathEl, duration, delay) {
+    var len = pathEl.getTotalLength() + "px";
+    return pathEl.animate(
+      [{ strokeDashoffset: len }, { strokeDashoffset: "0px" }],
+      { duration: duration, delay: delay || 0, fill: "forwards", easing: "ease-in-out" }
+    );
+  }
+
+  function pop(el, duration, delay) {
+    el.getAnimations().forEach(function (a) { a.cancel(); });
+    el.style.opacity = "0";
+    return el.animate(
+      [{ opacity: 0 }, { opacity: 1 }],
+      { duration: duration, delay: delay || 0, fill: "forwards", easing: "ease-out" }
+    );
+  }
+
+  function play1() {
+    setHidden(document.getElementById("p1-outline"));
+    draw(document.getElementById("p1-outline"), 1800, 0);
+  }
+
+  function play2() {
+    setHidden(document.getElementById("p2-outline"));
+    pop(document.getElementById("p2-fill"), 650, 1500);
+    draw(document.getElementById("p2-outline"), 1500, 0);
+  }
+
+  function play3() {
+    setHidden(document.getElementById("p3-scribble"));
+    draw(document.getElementById("p3-scribble"), 2600, 0);
+  }
+
+  var players = { 1: play1, 2: play2, 3: play3 };
+
+  document.querySelectorAll("[data-replay]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      players[btn.getAttribute("data-replay")]();
+    });
+  });
+
+  document.getElementById("playAll").addEventListener("click", function () {
+    play1();
+    setTimeout(play2, 2200);
+    setTimeout(play3, 4600);
+  });
+
+  document.getElementById("replayAll").addEventListener("click", function () {
+    play1(); play2(); play3();
+  });
+
+  // 载入后自动依次播放
+  setTimeout(function () {
+    play1();
+    setTimeout(play2, 2200);
+    setTimeout(play3, 4600);
+  }, 400);
+})();
+</script>
+</body>
+</html>
