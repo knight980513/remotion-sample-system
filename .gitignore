@@ -15,3 +15,5 @@ out/
 白板App/playwright-report/
 # 本地代理/编辑器状态
 .workbuddy/
+# 白板 App 是独立仓库（whiteboard-studio），由它自己的 git 管理
+白板App/
