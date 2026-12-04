@@ -5,6 +5,7 @@ out/
 *.tmp
 *.tsbuildinfo
 备份/
+素材原始备份/
 # 白板 App 构建产物（APK 超过 GitHub 单文件 100MB 限制）
 白板App/android/app/build/
 白板App/android/build/
